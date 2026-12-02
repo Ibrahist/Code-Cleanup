@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
 RUN pnpm install --frozen-lockfile || pnpm install
 
 FROM deps AS builder
+ENV NEXT_STANDALONE=1
 COPY tsconfig.base.json ./
 COPY packages/scanner ./packages/scanner
 COPY apps/web ./apps/web
