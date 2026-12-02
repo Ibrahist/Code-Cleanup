@@ -33,6 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git curl \
 
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/dist ./apps/web/dist
 COPY --from=builder --chown=nextjs:nodejs /app/packages/scanner/dist ./packages/scanner/dist
 COPY --from=builder --chown=nextjs:nodejs /app/packages/scanner/package.json ./packages/scanner/package.json

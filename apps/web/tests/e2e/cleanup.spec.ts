@@ -17,6 +17,13 @@ test('registers messy sample repo, scans, filters findings, approves diff, appli
   const protectedFile = path.join(sampleRepo, 'src', 'schema.generated.js');
   const protectedBefore = fs.readFileSync(protectedFile, 'utf8');
 
+  await page.goto('/');
+  await expect(page.getByText('How Code Cleanup Works (6-Step Pipeline)')).toBeVisible();
+  await expect(page.getByText('Non-Negotiable Safety Rules')).toBeVisible();
+
+  await page.goto('/dashboard');
+  await expect(page.getByText('Workspace Dashboard')).toBeVisible();
+
   await page.goto('/projects/new');
   await page.getByLabel('Project Name').fill('e2e-plain-js');
   await page.getByLabel('Local Folder Path').fill(sampleRepo);
@@ -53,4 +60,28 @@ test('registers messy sample repo, scans, filters findings, approves diff, appli
   // Confirm protected file remained untouched and dynamic module still exists
   expect(fs.readFileSync(protectedFile, 'utf8')).toBe(protectedBefore);
   expect(fs.existsSync(path.join(sampleRepo, 'src', 'dynamic-plugin.js'))).toBe(true);
+});
+
+test('renders mobile menu and avoids horizontal overflow on 375px mobile viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/');
+
+  const menuBtn = page.getByRole('button', { name: 'Open navigation menu' });
+  await expect(menuBtn).toBeVisible();
+  await menuBtn.click();
+  await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toBeVisible();
+
+  const homeOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(homeOverflow).toBe(false);
+
+  await page.getByRole('navigation', { name: 'Mobile navigation' }).getByText('Dashboard').click();
+  await page.waitForURL('/dashboard');
+  const dashOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(dashOverflow).toBe(false);
 });

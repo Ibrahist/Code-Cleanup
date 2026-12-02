@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
-import { FolderGit2, FolderOpen } from 'lucide-react';
+import { FiFolder, FiGitBranch } from 'react-icons/fi';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -87,21 +87,23 @@ export default function NewProjectPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
+                className="flex-1 sm:flex-initial"
                 variant={mode === 'local' ? 'default' : 'outline'}
                 onClick={() => setMode('local')}
               >
-                <FolderOpen className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                <FiFolder className="mr-1.5 h-4 w-4" aria-hidden="true" />
                 Local Folder
               </Button>
               <Button
                 type="button"
+                className="flex-1 sm:flex-initial"
                 variant={mode === 'git' ? 'default' : 'outline'}
                 onClick={() => setMode('git')}
               >
-                <FolderGit2 className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                <FiGitBranch className="mr-1.5 h-4 w-4" aria-hidden="true" />
                 Git URL
               </Button>
             </div>
@@ -166,11 +168,16 @@ export default function NewProjectPage() {
               </div>
             )}
 
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => router.push('/')}>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto"
+                onClick={() => router.push('/')}
+              >
                 Cancel
               </Button>
-              <Button type="submit" disabled={submitting}>
+              <Button type="submit" disabled={submitting} className="w-full sm:w-auto">
                 {submitting ? 'Starting...' : 'Register & Scan'}
               </Button>
             </div>

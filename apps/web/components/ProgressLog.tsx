@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import type { ScanProgressEvent } from '@code-cleanup/scanner';
-import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { FiCheckCircle, FiLoader, FiXCircle } from 'react-icons/fi';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 interface ProgressLogProps {
@@ -67,11 +67,11 @@ export function ProgressLog({ runId, status, initialLogs, onFinished }: Progress
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2">
           {liveStatus === 'running' || liveStatus === 'queued' ? (
-            <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
+            <FiLoader className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
           ) : liveStatus === 'completed' ? (
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+            <FiCheckCircle className="h-4 w-4 text-emerald-500" aria-hidden="true" />
           ) : (
-            <XCircle className="h-4 w-4 text-destructive" aria-hidden="true" />
+            <FiXCircle className="h-4 w-4 text-destructive" aria-hidden="true" />
           )}
           <span>Scan Progress ({liveStatus})</span>
         </CardTitle>

@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Save } from 'lucide-react';
+import { FiSave } from 'react-icons/fi';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -206,7 +206,7 @@ export default function SettingsPage() {
               <CardTitle>Enabled Tools</CardTitle>
               <CardDescription>Toggle deterministic scanners on or off</CardDescription>
             </CardHeader>
-            <CardContent className="grid grid-cols-2 gap-3">
+            <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {(Object.keys(config.tools) as Array<keyof ToolToggles>).map((toolName) => (
                 <label
                   key={toolName}
@@ -250,7 +250,7 @@ export default function SettingsPage() {
           disabled={!config || saveMutation.isPending}
           onClick={() => saveMutation.mutate()}
         >
-          <Save className="mr-1.5 h-4 w-4" aria-hidden="true" />
+          <FiSave className="mr-1.5 h-4 w-4" aria-hidden="true" />
           {saveMutation.isPending ? 'Saving...' : 'Save Settings'}
         </Button>
       </div>

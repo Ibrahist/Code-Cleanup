@@ -3,7 +3,8 @@
 import * as React from 'react';
 import { html as diff2htmlRender } from 'diff2html';
 import 'diff2html/bundles/css/diff2html.min.css';
-import { Check, Sparkles, X } from 'lucide-react';
+import { FiCheck, FiX } from 'react-icons/fi';
+import { HiOutlineSparkles } from 'react-icons/hi2';
 import { BucketBadge, SeverityBadge } from '@/components/BucketBadge';
 import type { FindingRow } from '@/components/FindingsTable';
 import { Button } from '@/components/ui/button';
@@ -22,14 +23,24 @@ export function DiffViewer({ runId, finding, onStatusUpdated }: DiffViewerProps)
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
+  const [isMobile, setIsMobile] = React.useState(false);
+
+  React.useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    setIsMobile(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   const renderedDiffHtml = React.useMemo(() => {
     if (!finding.diff) return null;
     return diff2htmlRender(finding.diff, {
       drawFileList: false,
       matching: 'lines',
-      outputFormat: 'side-by-side',
+      outputFormat: isMobile ? 'line-by-line' : 'side-by-side',
     });
-  }, [finding.diff]);
+  }, [finding.diff, isMobile]);
 
   async function updateStatus(nextStatus: 'approved' | 'skipped') {
     setSaving(true);
@@ -82,15 +93,15 @@ export function DiffViewer({ runId, finding, onStatusUpdated }: DiffViewerProps)
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <BucketBadge bucket={finding.bucket} />
                 <SeverityBadge severity={finding.severity} />
                 <span className="font-mono text-xs text-muted-foreground">{finding.tool}</span>
                 <span className="font-mono text-xs text-muted-foreground">{finding.rule}</span>
               </div>
-              <CardTitle className="pt-1 font-mono text-base">
+              <CardTitle className="break-all pt-1 font-mono text-sm sm:text-base">
                 {finding.file}
                 {finding.line ? `:${finding.line}` : ''}
               </CardTitle>
@@ -100,14 +111,14 @@ export function DiffViewer({ runId, finding, onStatusUpdated }: DiffViewerProps)
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
               <Button
                 type="button"
                 variant={status === 'approved' ? 'default' : 'outline'}
                 disabled={saving || !finding.autoFixable || finding.bucket === 'REPORT_ONLY'}
                 onClick={() => void updateStatus('approved')}
               >
-                <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                <FiCheck className="mr-1.5 h-4 w-4" aria-hidden="true" />
                 Approve
               </Button>
               <Button
@@ -116,16 +127,17 @@ export function DiffViewer({ runId, finding, onStatusUpdated }: DiffViewerProps)
                 disabled={saving}
                 onClick={() => void updateStatus('skipped')}
               >
-                <X className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                <FiX className="mr-1.5 h-4 w-4" aria-hidden="true" />
                 Skip
               </Button>
               <Button
                 type="button"
+                className="col-span-2 sm:col-span-1"
                 variant="outline"
                 disabled={explaining}
                 onClick={() => void explainFinding()}
               >
-                <Sparkles className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                <HiOutlineSparkles className="mr-1.5 h-4 w-4" aria-hidden="true" />
                 {explaining ? 'Explaining...' : 'Explain this'}
               </Button>
             </div>

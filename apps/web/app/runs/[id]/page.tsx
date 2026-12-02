@@ -9,7 +9,7 @@ import type {
   ToolExecutionSummary,
 } from '@code-cleanup/scanner';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Download, FileText, Play } from 'lucide-react';
+import { FiAlertTriangle, FiCheckCircle, FiDownload, FiFileText, FiPlay } from 'react-icons/fi';
 import { FindingsTable, type FindingRow } from '@/components/FindingsTable';
 import { HealthScorePill } from '@/components/HealthScore';
 import { ProgressLog } from '@/components/ProgressLog';
@@ -113,10 +113,12 @@ export default function RunDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight">{project?.name ?? 'Scan Run'}</h1>
+      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+              {project?.name ?? 'Scan Run'}
+            </h1>
             <Badge
               variant={
                 run.status === 'completed'
@@ -129,24 +131,25 @@ export default function RunDetailPage() {
               {run.status}
             </Badge>
           </div>
-          <p className="font-mono text-xs text-muted-foreground">
+          <p className="break-all font-mono text-xs text-muted-foreground">
             {project?.path} {run.branch ? `• branch ${run.branch}` : ''}
           </p>
         </div>
 
-        <div className="flex items-center gap-4">
-          <div className="text-right">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+          <div className="flex items-center justify-between sm:block sm:text-right">
             <div className="text-xs text-muted-foreground">Health Score</div>
             <HealthScorePill score={run.healthScore} />
           </div>
           <Button
             type="button"
+            className="w-full sm:w-auto"
             disabled={
               selectedIds.length === 0 || applyMutation.isPending || run.status !== 'completed'
             }
             onClick={() => applyMutation.mutate(selectedIds)}
           >
-            <Play className="mr-1.5 h-4 w-4" aria-hidden="true" />
+            <FiPlay className="mr-1.5 h-4 w-4" aria-hidden="true" />
             {applyMutation.isPending
               ? 'Applying...'
               : `Apply approved fixes (${selectedIds.length})`}
@@ -174,7 +177,7 @@ export default function RunDetailPage() {
 
       {missingTools.length > 0 && (
         <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <FiAlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div>
             <strong>Some optional tools were not installed and skipped:</strong>{' '}
             {missingTools.map((t) => `${t.tool} (${t.message ?? 'missing'})`).join(', ')}
@@ -186,7 +189,7 @@ export default function RunDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+              <FiCheckCircle className="h-4 w-4 text-emerald-500" aria-hidden="true" />
               Apply Summary on Branch <span className="font-mono">{applyResult.branch}</span>
             </CardTitle>
             <CardDescription>
@@ -217,7 +220,11 @@ export default function RunDetailPage() {
         </Card>
       )}
 
-      <div role="tablist" aria-label="Run detail views" className="flex gap-2 border-b pb-2">
+      <div
+        role="tablist"
+        aria-label="Run detail views"
+        className="flex flex-wrap gap-2 border-b pb-2"
+      >
         <Button
           role="tab"
           aria-selected={activeTab === 'progress'}
@@ -246,7 +253,7 @@ export default function RunDetailPage() {
           size="sm"
           onClick={() => setActiveTab('report')}
         >
-          <FileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+          <FiFileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
           Report
         </Button>
       </div>
@@ -271,21 +278,21 @@ export default function RunDetailPage() {
 
       {activeTab === 'report' && (
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <CardTitle>CLEANUP_REPORT.md</CardTitle>
               <CardDescription>Deterministic audit report for this scan run</CardDescription>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <a href={`/api/runs/${runId}/report?format=md`}>
                 <Button variant="outline" size="sm" type="button">
-                  <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                  <FiDownload className="mr-1.5 h-4 w-4" aria-hidden="true" />
                   Export Markdown
                 </Button>
               </a>
               <a href={`/api/runs/${runId}/report?format=pdf`}>
                 <Button variant="outline" size="sm" type="button">
-                  <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                  <FiDownload className="mr-1.5 h-4 w-4" aria-hidden="true" />
                   Export PDF
                 </Button>
               </a>

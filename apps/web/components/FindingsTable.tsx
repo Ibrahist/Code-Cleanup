@@ -9,7 +9,7 @@ import {
   useReactTable,
   type ColumnDef,
 } from '@tanstack/react-table';
-import { ExternalLink, Search } from 'lucide-react';
+import { FiExternalLink, FiSearch } from 'react-icons/fi';
 import { BucketBadge, SeverityBadge } from '@/components/BucketBadge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -180,7 +180,7 @@ export function FindingsTable({
         >
           <Button variant="outline" size="sm" type="button">
             <span>Review</span>
-            <ExternalLink className="ml-1.5 h-3 w-3" aria-hidden="true" />
+            <FiExternalLink className="ml-1.5 h-3 w-3" aria-hidden="true" />
           </Button>
         </Link>
       ),
@@ -196,9 +196,9 @@ export function FindingsTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-[220px] flex-1">
-          <Search
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 md:flex md:flex-wrap md:items-center md:gap-3">
+        <div className="relative sm:col-span-3 md:min-w-[220px] md:flex-1">
+          <FiSearch
             className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground"
             aria-hidden="true"
           />
@@ -215,7 +215,7 @@ export function FindingsTable({
           aria-label="Filter by bucket"
           value={bucketFilter}
           onChange={(e) => setBucketFilter(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm md:w-auto"
         >
           <option value="ALL">All Buckets</option>
           <option value="SAFE">SAFE</option>
@@ -227,7 +227,7 @@ export function FindingsTable({
           aria-label="Filter by tool"
           value={toolFilter}
           onChange={(e) => setToolFilter(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm md:w-auto"
         >
           <option value="ALL">All Tools</option>
           {tools.map((t) => (
@@ -241,7 +241,7 @@ export function FindingsTable({
           aria-label="Filter by severity"
           value={severityFilter}
           onChange={(e) => setSeverityFilter(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm md:w-auto"
         >
           <option value="ALL">All Severities</option>
           <option value="error">error</option>

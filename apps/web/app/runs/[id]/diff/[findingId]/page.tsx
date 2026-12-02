@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { FiArrowLeft } from 'react-icons/fi';
 import { DiffViewer } from '@/components/DiffViewer';
 import type { FindingRow } from '@/components/FindingsTable';
 import { Button } from '@/components/ui/button';
@@ -29,7 +29,7 @@ export default function DiffReviewPage() {
     <div className="space-y-4">
       <Link href={`/runs/${runId}`}>
         <Button variant="ghost" size="sm" type="button">
-          <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
+          <FiArrowLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
           Back to Run
         </Button>
       </Link>
