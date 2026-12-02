@@ -41,17 +41,18 @@ export function NavBar() {
           <Link
             href="/"
             aria-label="Code Cleanup Home"
-            className="flex shrink-0 items-center rounded-md px-1.5 py-1 dark:bg-white/95"
+            className="flex shrink-0 items-center gap-2 rounded-md py-1"
           >
             <Image
-              src="/code-cleanup-logo-a-lockup.svg"
+              src="/code-cleanup-logo-a-icon.svg"
               alt="Code Cleanup"
-              width={162}
-              height={36}
+              width={32}
+              height={32}
               unoptimized
               priority
-              className="h-7 w-auto sm:h-9"
+              className="h-7 w-7 sm:h-8 sm:w-8"
             />
+            <span className="text-sm font-semibold tracking-tight sm:text-base">Code Cleanup</span>
           </Link>
           <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
             {NAV_ITEMS.map((item) => {

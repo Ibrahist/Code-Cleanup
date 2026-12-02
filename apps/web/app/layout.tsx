@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description:
     'Audit and safely clean up messy code with deterministic linters, dead-code detectors, diff approval, and test verification.',
   icons: {
-    icon: '/code-cleanup-logo-a-lockup.svg',
+    icon: '/code-cleanup-logo-a-icon.svg',
   },
 };
 
