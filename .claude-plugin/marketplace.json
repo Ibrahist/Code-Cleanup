@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "code-cleanup",
+  "version": "0.1.0",
+  "description": "Audit and safely clean up messy code, lint errors, formatting, dead code, duplication, and complexity using deterministic tools without changing behavior.",
+  "owner": {
+    "name": "Code Cleanup Maintainers"
+  },
+  "plugins": [
+    {
+      "name": "code-cleanup",
+      "version": "0.1.0",
+      "description": "Audit and safely clean up messy code, lint errors, formatting, dead code, duplication, and complexity using deterministic tools without changing behavior.",
+      "source": ".",
+      "license": "MIT",
+      "keywords": [
+        "code-cleanup",
+        "refactoring",
+        "linting",
+        "formatting",
+        "dead-code",
+        "static-analysis"
+      ]
+    }
+  ]
+}

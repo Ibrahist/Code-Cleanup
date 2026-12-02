@@ -1,0 +1,528 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
+import type { Finding, Severity, ToolName } from './types.js';
+
+function makeFindingId(
+  tool: ToolName,
+  file: string,
+  line: number | null,
+  rule: string,
+  message: string,
+): string {
+  const hash = crypto
+    .createHash('sha1')
+    .update(`${tool}|${file}|${line ?? 0}|${rule}|${message}`)
+    .digest('hex')
+    .slice(0, 12);
+  return `${tool}-${hash}`;
+}
+
+export function toRelativeFile(projectPath: string, filePath: string): string {
+  const abs = path.isAbsolute(filePath) ? filePath : path.resolve(projectPath, filePath);
+  const rel = path.relative(path.resolve(projectPath), abs);
+  return rel.replace(/\\/g, '/') || filePath.replace(/\\/g, '/');
+}
+
+export interface EslintMessage {
+  ruleId: string | null;
+  severity: 1 | 2;
+  message: string;
+  line?: number;
+  column?: number;
+  fix?: { range: [number, number]; text: string };
+}
+
+export interface EslintFileResult {
+  filePath: string;
+  messages: EslintMessage[];
+  output?: string;
+}
+
+export function normalizeEslintOutput(
+  projectPath: string,
+  rawJson: string,
+  fileDiffs: Map<string, string> = new Map(),
+): Finding[] {
+  if (!rawJson.trim()) return [];
+  let parsed: EslintFileResult[];
+  try {
+    parsed = JSON.parse(rawJson) as EslintFileResult[];
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+
+  const findings: Finding[] = [];
+  for (const fileEntry of parsed) {
+    const rel = toRelativeFile(projectPath, fileEntry.filePath);
+    const diff = fileDiffs.get(rel);
+    for (const msg of fileEntry.messages ?? []) {
+      const rule = msg.ruleId ?? 'eslint/syntax';
+      const severity: Severity = msg.severity === 2 ? 'error' : 'warning';
+      const isComplexityRule =
+        rule === 'complexity' || rule === 'max-depth' || rule === 'max-lines-per-function';
+      const isImportRule = rule.includes('unused') || rule.includes('import');
+      const category = isComplexityRule ? 'complexity' : isImportRule ? 'lint-imports' : 'lint';
+
+      findings.push({
+        id: makeFindingId('eslint', rel, msg.line ?? null, rule, msg.message),
+        tool: 'eslint',
+        category,
+        file: rel,
+        line: msg.line ?? null,
+        column: msg.column ?? null,
+        rule,
+        message: msg.message,
+        severity,
+        bucket: 'REVIEW',
+        autoFixable: Boolean(msg.fix),
+        status: 'pending',
+        diff: msg.fix ? diff : undefined,
+      });
+    }
+  }
+  return findings;
+}
+
+export function normalizePrettierOutput(
+  projectPath: string,
+  files: string[],
+  fileDiffs: Map<string, string> = new Map(),
+): Finding[] {
+  const findings: Finding[] = [];
+  for (const rawFile of files) {
+    const trimmed = rawFile.trim();
+    if (!trimmed) continue;
+    const rel = toRelativeFile(projectPath, trimmed);
+    const rule = 'prettier/format';
+    const message = 'File formatting differs from Prettier configuration';
+    findings.push({
+      id: makeFindingId('prettier', rel, 1, rule, message),
+      tool: 'prettier',
+      category: 'formatting',
+      file: rel,
+      line: 1,
+      rule,
+      message,
+      severity: 'info',
+      bucket: 'SAFE',
+      autoFixable: true,
+      status: 'pending',
+      diff: fileDiffs.get(rel),
+    });
+  }
+  return findings;
+}
+
+interface KnipIssueSymbol {
+  name: string;
+  line?: number;
+  col?: number;
+}
+
+interface KnipIssueEntry {
+  file: string;
+  dependencies?: Array<{ name: string; line?: number }>;
+  devDependencies?: Array<{ name: string; line?: number }>;
+  exports?: KnipIssueSymbol[];
+  types?: KnipIssueSymbol[];
+  duplicates?: Array<KnipIssueSymbol[]>;
+}
+
+interface KnipJsonOutput {
+  files?: string[];
+  issues?: KnipIssueEntry[];
+}
+
+export function normalizeKnipOutput(projectPath: string, rawJson: string): Finding[] {
+  if (!rawJson.trim()) return [];
+  let parsed: KnipJsonOutput;
+  try {
+    parsed = JSON.parse(rawJson) as KnipJsonOutput;
+  } catch {
+    return [];
+  }
+
+  const findings: Finding[] = [];
+  for (const unusedFile of parsed.files ?? []) {
+    const rel = toRelativeFile(projectPath, unusedFile);
+    const message = `Potentially unused file: ${rel}`;
+    findings.push({
+      id: makeFindingId('knip', rel, null, 'knip/unused-file', message),
+      tool: 'knip',
+      category: 'dead-code',
+      file: rel,
+      line: null,
+      rule: 'knip/unused-file',
+      message,
+      severity: 'warning',
+      bucket: 'REVIEW',
+      autoFixable: false,
+      status: 'pending',
+    });
+  }
+
+  for (const entry of parsed.issues ?? []) {
+    const rel = toRelativeFile(projectPath, entry.file);
+    for (const exp of entry.exports ?? []) {
+      const message = `Unused export "${exp.name}"`;
+      findings.push({
+        id: makeFindingId('knip', rel, exp.line ?? null, 'knip/unused-export', message),
+        tool: 'knip',
+        category: 'dead-code',
+        file: rel,
+        line: exp.line ?? null,
+        column: exp.col ?? null,
+        rule: 'knip/unused-export',
+        message,
+        severity: 'warning',
+        bucket: 'REVIEW',
+        autoFixable: false,
+        status: 'pending',
+      });
+    }
+    for (const typ of entry.types ?? []) {
+      const message = `Unused exported type "${typ.name}"`;
+      findings.push({
+        id: makeFindingId('knip', rel, typ.line ?? null, 'knip/unused-type', message),
+        tool: 'knip',
+        category: 'dead-code',
+        file: rel,
+        line: typ.line ?? null,
+        column: typ.col ?? null,
+        rule: 'knip/unused-type',
+        message,
+        severity: 'warning',
+        bucket: 'REVIEW',
+        autoFixable: false,
+        status: 'pending',
+      });
+    }
+    for (const dep of entry.dependencies ?? []) {
+      const message = `Unused dependency "${dep.name}"`;
+      findings.push({
+        id: makeFindingId('knip', rel, dep.line ?? null, 'knip/unused-dependency', message),
+        tool: 'knip',
+        category: 'unused-dependencies',
+        file: rel,
+        line: dep.line ?? null,
+        rule: 'knip/unused-dependency',
+        message,
+        severity: 'warning',
+        bucket: 'REVIEW',
+        autoFixable: false,
+        status: 'pending',
+      });
+    }
+  }
+  return findings;
+}
+
+interface DepcheckOutput {
+  dependencies?: string[];
+  devDependencies?: string[];
+}
+
+export function normalizeDepcheckOutput(projectPath: string, rawJson: string): Finding[] {
+  if (!rawJson.trim()) return [];
+  let parsed: DepcheckOutput;
+  try {
+    parsed = JSON.parse(rawJson) as DepcheckOutput;
+  } catch {
+    return [];
+  }
+
+  const findings: Finding[] = [];
+  const pkgFile = toRelativeFile(projectPath, path.join(projectPath, 'package.json'));
+
+  for (const dep of parsed.dependencies ?? []) {
+    const message = `Unused dependency "${dep}" in package.json`;
+    findings.push({
+      id: makeFindingId('depcheck', pkgFile, 1, 'depcheck/unused-dependency', message),
+      tool: 'depcheck',
+      category: 'unused-dependencies',
+      file: pkgFile,
+      line: 1,
+      rule: 'depcheck/unused-dependency',
+      message,
+      severity: 'warning',
+      bucket: 'REVIEW',
+      autoFixable: false,
+      status: 'pending',
+    });
+  }
+
+  for (const dep of parsed.devDependencies ?? []) {
+    const message = `Unused devDependency "${dep}" in package.json`;
+    findings.push({
+      id: makeFindingId('depcheck', pkgFile, 1, 'depcheck/unused-dev-dependency', message),
+      tool: 'depcheck',
+      category: 'unused-dependencies',
+      file: pkgFile,
+      line: 1,
+      rule: 'depcheck/unused-dev-dependency',
+      message,
+      severity: 'info',
+      bucket: 'REVIEW',
+      autoFixable: false,
+      status: 'pending',
+    });
+  }
+
+  return findings;
+}
+
+export function normalizeMadgeOutput(projectPath: string, rawJson: string): Finding[] {
+  if (!rawJson.trim()) return [];
+  let cycles: string[][];
+  try {
+    cycles = JSON.parse(rawJson) as string[][];
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(cycles)) return [];
+
+  return cycles.map((cycle) => {
+    const first = toRelativeFile(projectPath, cycle[0] ?? 'unknown');
+    const chain = cycle.map((c) => toRelativeFile(projectPath, c)).join(' -> ');
+    const message = `Circular dependency detected: ${chain}`;
+    return {
+      id: makeFindingId('madge', first, 1, 'madge/circular-dependency', message),
+      tool: 'madge',
+      category: 'architecture',
+      file: first,
+      line: 1,
+      rule: 'madge/circular-dependency',
+      message,
+      severity: 'warning',
+      bucket: 'REPORT_ONLY',
+      autoFixable: false,
+      status: 'pending',
+    };
+  });
+}
+
+const TSC_LINE_RE = /^(.+?)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/;
+
+export function normalizeTscOutput(projectPath: string, rawText: string): Finding[] {
+  if (!rawText.trim()) return [];
+  const findings: Finding[] = [];
+  for (const line of rawText.split(/\r?\n/)) {
+    const match = TSC_LINE_RE.exec(line.trim());
+    if (!match) continue;
+    const [, filePart, lineStr, colStr, level, code, msg] = match;
+    if (!filePart || !lineStr || !code || !msg) continue;
+    const rel = toRelativeFile(projectPath, filePart);
+    const lineNum = Number.parseInt(lineStr, 10);
+    const colNum = colStr ? Number.parseInt(colStr, 10) : null;
+    findings.push({
+      id: makeFindingId('tsc', rel, lineNum, code, msg),
+      tool: 'tsc',
+      category: 'types',
+      file: rel,
+      line: lineNum,
+      column: colNum,
+      rule: code,
+      message: msg,
+      severity: level === 'error' ? 'error' : 'warning',
+      bucket: 'REPORT_ONLY',
+      autoFixable: false,
+      status: 'pending',
+    });
+  }
+  return findings;
+}
+
+interface JscpdClone {
+  format?: string;
+  lines?: number;
+  tokens?: number;
+  firstFile?: { name: string; startLoc?: { line?: number } };
+  secondFile?: { name: string; startLoc?: { line?: number } };
+}
+
+interface JscpdJsonOutput {
+  duplicates?: JscpdClone[];
+}
+
+export function normalizeJscpdOutput(projectPath: string, rawJson: string): Finding[] {
+  if (!rawJson.trim()) return [];
+  let parsed: JscpdJsonOutput;
+  try {
+    parsed = JSON.parse(rawJson) as JscpdJsonOutput;
+  } catch {
+    return [];
+  }
+  const findings: Finding[] = [];
+  for (const dup of parsed.duplicates ?? []) {
+    const fileA = toRelativeFile(projectPath, dup.firstFile?.name ?? 'unknown');
+    const fileB = toRelativeFile(projectPath, dup.secondFile?.name ?? 'unknown');
+    const lineA = dup.firstFile?.startLoc?.line ?? null;
+    const lineB = dup.secondFile?.startLoc?.line ?? 1;
+    const message = `Duplicated block (${dup.lines ?? '?'} lines, ${dup.tokens ?? '?'} tokens) also found in ${fileB}:${lineB}`;
+    findings.push({
+      id: makeFindingId('jscpd', fileA, lineA, 'jscpd/duplication', message),
+      tool: 'jscpd',
+      category: 'duplication',
+      file: fileA,
+      line: lineA,
+      rule: 'jscpd/duplication',
+      message,
+      severity: 'warning',
+      bucket: 'REVIEW',
+      autoFixable: false,
+      status: 'pending',
+    });
+  }
+  return findings;
+}
+
+interface RuffEntry {
+  code?: string;
+  message?: string;
+  filename?: string;
+  location?: { row?: number; column?: number };
+  fix?: { applicability?: string; message?: string } | null;
+}
+
+export function normalizeRuffOutput(projectPath: string, rawJson: string): Finding[] {
+  if (!rawJson.trim()) return [];
+  let parsed: RuffEntry[];
+  try {
+    parsed = JSON.parse(rawJson) as RuffEntry[];
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  return parsed.map((item) => {
+    const rel = toRelativeFile(projectPath, item.filename ?? 'unknown');
+    const line = item.location?.row ?? null;
+    const rule = item.code ?? 'ruff';
+    const message = item.message ?? 'Ruff lint finding';
+    const safeFix = item.fix?.applicability === 'safe';
+    return {
+      id: makeFindingId('ruff', rel, line, rule, message),
+      tool: 'ruff',
+      category: safeFix ? 'lint-imports' : 'lint',
+      file: rel,
+      line,
+      column: item.location?.column ?? null,
+      rule,
+      message,
+      severity: 'warning',
+      bucket: safeFix ? 'SAFE' : 'REVIEW',
+      autoFixable: Boolean(item.fix),
+      status: 'pending',
+    };
+  });
+}
+
+export function normalizeGofmtOutput(projectPath: string, stdout: string): Finding[] {
+  return stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((file) => {
+      const rel = toRelativeFile(projectPath, file);
+      const message = 'Go file formatting differs from gofmt';
+      return {
+        id: makeFindingId('gofmt', rel, 1, 'gofmt/format', message),
+        tool: 'gofmt',
+        category: 'formatting',
+        file: rel,
+        line: 1,
+        rule: 'gofmt/format',
+        message,
+        severity: 'info',
+        bucket: 'SAFE',
+        autoFixable: true,
+        status: 'pending',
+      };
+    });
+}
+
+interface GolangciIssue {
+  FromLinter?: string;
+  Text?: string;
+  Pos?: { Filename?: string; Line?: number; Column?: number };
+}
+
+export function normalizeGolangciOutput(projectPath: string, rawJson: string): Finding[] {
+  if (!rawJson.trim()) return [];
+  try {
+    const parsed = JSON.parse(rawJson) as { Issues?: GolangciIssue[] };
+    return (parsed.Issues ?? []).map((issue) => {
+      const rel = toRelativeFile(projectPath, issue.Pos?.Filename ?? 'unknown');
+      const line = issue.Pos?.Line ?? null;
+      const rule = issue.FromLinter ?? 'golangci-lint';
+      const message = issue.Text ?? 'Go lint finding';
+      return {
+        id: makeFindingId('golangci-lint', rel, line, rule, message),
+        tool: 'golangci-lint',
+        category: 'lint',
+        file: rel,
+        line,
+        column: issue.Pos?.Column ?? null,
+        rule,
+        message,
+        severity: 'warning',
+        bucket: 'REVIEW',
+        autoFixable: false,
+        status: 'pending',
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function normalizeFindings(params: {
+  projectPath: string;
+  eslintJson?: string;
+  eslintDiffs?: Map<string, string>;
+  prettierFiles?: string[];
+  prettierDiffs?: Map<string, string>;
+  knipJson?: string;
+  depcheckJson?: string;
+  madgeJson?: string;
+  tscText?: string;
+  jscpdJson?: string;
+  ruffJson?: string;
+  gofmtText?: string;
+  golangciJson?: string;
+}): Finding[] {
+  const all: Finding[] = [];
+  if (params.eslintJson) {
+    all.push(...normalizeEslintOutput(params.projectPath, params.eslintJson, params.eslintDiffs));
+  }
+  if (params.prettierFiles?.length) {
+    all.push(
+      ...normalizePrettierOutput(params.projectPath, params.prettierFiles, params.prettierDiffs),
+    );
+  }
+  if (params.knipJson) {
+    all.push(...normalizeKnipOutput(params.projectPath, params.knipJson));
+  }
+  if (params.depcheckJson) {
+    all.push(...normalizeDepcheckOutput(params.projectPath, params.depcheckJson));
+  }
+  if (params.madgeJson) {
+    all.push(...normalizeMadgeOutput(params.projectPath, params.madgeJson));
+  }
+  if (params.tscText) {
+    all.push(...normalizeTscOutput(params.projectPath, params.tscText));
+  }
+  if (params.jscpdJson) {
+    all.push(...normalizeJscpdOutput(params.projectPath, params.jscpdJson));
+  }
+  if (params.ruffJson) {
+    all.push(...normalizeRuffOutput(params.projectPath, params.ruffJson));
+  }
+  if (params.gofmtText) {
+    all.push(...normalizeGofmtOutput(params.projectPath, params.gofmtText));
+  }
+  if (params.golangciJson) {
+    all.push(...normalizeGolangciOutput(params.projectPath, params.golangciJson));
+  }
+  return all;
+}

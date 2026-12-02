@@ -1,0 +1,131 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { GET as getHealth } from '../app/api/health/route';
+import { POST as postProject, GET as getProjects } from '../app/api/projects/route';
+import { POST as postExplain } from '../app/api/explain/route';
+import { GET as getSettings, PUT as putSettings } from '../app/api/settings/route';
+import { resetDbForTests } from '../lib/db';
+import { resetEnvCache } from '../lib/env';
+import { resetRateLimitsForTests } from '../lib/rate-limit';
+
+let tmpRoot = '';
+
+beforeEach(() => {
+  tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'web-api-test-'));
+  process.env.DATABASE_URL = path.join(tmpRoot, 'test.db');
+  process.env.ALLOWED_SCAN_ROOT = path.join(tmpRoot, 'allowed');
+  process.env.CODE_CLEANUP_MODE = 'local';
+  delete process.env.ANTHROPIC_API_KEY;
+  fs.mkdirSync(process.env.ALLOWED_SCAN_ROOT, { recursive: true });
+  resetEnvCache();
+  resetDbForTests();
+  resetRateLimitsForTests();
+});
+
+afterEach(() => {
+  resetDbForTests();
+  resetEnvCache();
+  if (tmpRoot) fs.rmSync(tmpRoot, { recursive: true, force: true });
+});
+
+describe('API route handlers', () => {
+  it('returns healthy status from /api/health', async () => {
+    const res = await getHealth();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { status: string; db: string };
+    expect(body.status).toBe('ok');
+    expect(body.db).toBe('connected');
+  });
+
+  it('rejects path traversal and paths outside ALLOWED_SCAN_ROOT on POST /api/projects', async () => {
+    const outsideDir = path.join(tmpRoot, 'outside');
+    fs.mkdirSync(outsideDir);
+
+    const reqOutside = new Request('http://localhost/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'bad', path: outsideDir }),
+    });
+    const resOutside = await postProject(reqOutside);
+    expect(resOutside.status).toBe(400);
+
+    const reqTraversal = new Request('http://localhost/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'bad2', path: '../outside' }),
+    });
+    const resTraversal = await postProject(reqTraversal);
+    expect(resTraversal.status).toBe(400);
+  });
+
+  it('registers and lists a valid project within ALLOWED_SCAN_ROOT', async () => {
+    const repoDir = path.join(process.env.ALLOWED_SCAN_ROOT!, 'valid-repo');
+    fs.mkdirSync(repoDir);
+
+    const createReq = new Request('http://localhost/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'valid-repo', path: repoDir }),
+    });
+    const createRes = await postProject(createReq);
+    expect(createRes.status).toBe(201);
+
+    const listRes = await getProjects();
+    const listBody = (await listRes.json()) as { projects: Array<{ name: string }> };
+    expect(listBody.projects.some((p) => p.name === 'valid-repo')).toBe(true);
+  });
+
+  it('updates and reads global settings with Zod validation', async () => {
+    const getRes = await getSettings(new Request('http://localhost/api/settings'));
+    expect(getRes.status).toBe(200);
+    const initial = (await getRes.json()) as { config: Record<string, unknown> };
+
+    const putRes = await putSettings(
+      new Request('http://localhost/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          config: {
+            ...initial.config,
+            maxFilesPerCommit: 12,
+          },
+        }),
+      }),
+    );
+    expect(putRes.status).toBe(200);
+    const updated = (await putRes.json()) as { config: { maxFilesPerCommit: number } };
+    expect(updated.config.maxFilesPerCommit).toBe(12);
+  });
+
+  it('returns disabled message on /api/explain when ANTHROPIC_API_KEY is unset and enforces rate limit', async () => {
+    const req = new Request('http://localhost/api/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
+      body: JSON.stringify({ runId: 'r1', findingId: 'f1' }),
+    });
+    const res = await postExplain(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { enabled: boolean };
+    expect(body.enabled).toBe(false);
+
+    for (let i = 0; i < 15; i++) {
+      await postExplain(
+        new Request('http://localhost/api/explain', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.0.0.1' },
+          body: JSON.stringify({ runId: 'r1', findingId: 'f1' }),
+        }),
+      );
+    }
+    const limited = await postExplain(
+      new Request('http://localhost/api/explain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.0.0.1' },
+        body: JSON.stringify({ runId: 'r1', findingId: 'f1' }),
+      }),
+    );
+    expect(limited.status).toBe(429);
+  });
+});

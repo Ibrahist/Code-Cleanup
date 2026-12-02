@@ -1,0 +1,67 @@
+name: Cleanup Scan (Dogfood)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - run: pnpm --filter @code-cleanup/scanner build
+      - name: Run dry-run scanner
+        run: |
+          node skill/code-cleanup/scripts/run-scan.mjs --project . --dry-run --skip-baseline --json > scan-output.json
+      - name: Post summary PR comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const data = JSON.parse(fs.readFileSync('scan-output.json', 'utf8'));
+            const findings = data.scan.findings || [];
+            const safe = findings.filter(f => f.bucket === 'SAFE').length;
+            const review = findings.filter(f => f.bucket === 'REVIEW').length;
+            const reportOnly = findings.filter(f => f.bucket === 'REPORT_ONLY').length;
+            const marker = '<!-- code-cleanup-scan-comment -->';
+            const body = [
+              marker,
+              '### Code Cleanup Scan Summary (Dry-Run)',
+              `- **Health Score:** ${data.scan.health.score}/100`,
+              `- **SAFE:** ${safe}`,
+              `- **REVIEW:** ${review}`,
+              `- **REPORT_ONLY:** ${reportOnly}`,
+            ].join('\n');
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }

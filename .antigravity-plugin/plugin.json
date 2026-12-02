@@ -1,0 +1,16 @@
+{
+  "name": "code-cleanup",
+  "displayName": "Code Cleanup",
+  "version": "0.1.0",
+  "description": "Audit and safely clean up messy code, lint errors, formatting, dead code, duplication, and complexity using deterministic tools without changing behavior.",
+  "author": {
+    "name": "Code Cleanup Maintainers",
+    "url": "https://github.com/code-cleanup/code-cleanup"
+  },
+  "repository": "https://github.com/code-cleanup/code-cleanup",
+  "suggestedPrompts": [
+    "Run a safe code cleanup audit on this repository without changing behavior",
+    "Scan for formatting, unused imports, dead code, and duplication in dry-run mode",
+    "Clean up safe lint and formatting issues on a dedicated cleanup branch"
+  ]
+}

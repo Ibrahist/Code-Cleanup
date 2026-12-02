@@ -1,0 +1,39 @@
+{
+  "name": "code-cleanup",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Code Cleanup: shared deterministic scanning engine, multi-agent skill/plugin packs, and Next.js review dashboard.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/code-cleanup/code-cleanup"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "pnpm --filter @code-cleanup/scanner build && pnpm --filter @code-cleanup/web build",
+    "dev": "pnpm --filter @code-cleanup/web dev",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "format:write": "prettier --write .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "sync:plugins": "node scripts/sync-plugins.mjs",
+    "sync:plugins:check": "node scripts/sync-plugins.mjs --check",
+    "validate:plugins": "node scripts/validate-plugins.mjs",
+    "package:skill": "node scripts/package-skill.mjs",
+    "changeset": "changeset",
+    "version-packages": "changeset version && node scripts/sync-plugins.mjs"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.29.4",
+    "@eslint/js": "^9.26.0",
+    "@types/node": "^22.15.3",
+    "eslint": "^9.26.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.32.1",
+    "vitest": "^3.1.3"
+  }
+}

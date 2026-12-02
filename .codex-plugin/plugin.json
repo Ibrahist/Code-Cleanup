@@ -1,0 +1,10 @@
+{
+  "name": "code-cleanup",
+  "version": "0.1.0",
+  "description": "Audit and safely clean up messy code, lint errors, formatting, dead code, duplication, and complexity using deterministic tools without changing behavior.",
+  "author": {
+    "name": "Code Cleanup Maintainers",
+    "url": "https://github.com/code-cleanup/code-cleanup"
+  },
+  "skills": "./skills/"
+}

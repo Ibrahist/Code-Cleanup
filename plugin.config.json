@@ -1,0 +1,39 @@
+{
+  "name": "code-cleanup",
+  "displayName": "Code Cleanup",
+  "version": "0.1.0",
+  "description": "Audit and safely clean up messy code, lint errors, formatting, dead code, duplication, and complexity using deterministic tools without changing behavior.",
+  "author": {
+    "name": "Code Cleanup Maintainers",
+    "url": "https://github.com/code-cleanup/code-cleanup"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/code-cleanup/code-cleanup",
+  "keywords": [
+    "code-cleanup",
+    "refactoring",
+    "linting",
+    "formatting",
+    "dead-code",
+    "static-analysis"
+  ],
+  "suggestedPrompts": [
+    "Run a safe code cleanup audit on this repository without changing behavior",
+    "Scan for formatting, unused imports, dead code, and duplication in dry-run mode",
+    "Clean up safe lint and formatting issues on a dedicated cleanup branch"
+  ],
+  "commands": [
+    {
+      "name": "code-cleanup",
+      "description": "Run the full Code Cleanup workflow (detect, branch, baseline, scan, triage, safe fixes, verify, report).",
+      "mode": "full",
+      "script": "node skill/code-cleanup/scripts/run-scan.mjs --project . --apply-safe --report CLEANUP_REPORT.md"
+    },
+    {
+      "name": "code-cleanup-scan",
+      "description": "Read-only Code Cleanup scan (--dry-run): detect stack, run tools, triage findings, and generate report without editing files.",
+      "mode": "dry-run",
+      "script": "node skill/code-cleanup/scripts/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md"
+    }
+  ]
+}

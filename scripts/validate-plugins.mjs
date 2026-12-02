@@ -1,0 +1,212 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+
+const PLUGIN_PACKS = [
+  { dir: '.antigravity-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.claude-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.codex-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.cursor-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.devin-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.hermes-plugin', manifest: 'plugin.yaml', type: 'yaml' },
+  { dir: '.kimi-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.muse-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.opencode', manifest: 'package.json', type: 'json' },
+];
+
+const FORBIDDEN_PATTERNS = [
+  /sk-ant-[A-Za-z0-9_-]+/,
+  /ghp_[A-Za-z0-9]+/,
+  /AKIA[0-9A-Z]{16}/,
+  /[A-Za-z]:\\Users\\/,
+  /\/Users\/[a-zA-Z0-9._-]+\//,
+];
+
+function parseSimpleYaml(text) {
+  const result = {};
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const colon = trimmed.indexOf(':');
+    if (colon === -1) continue;
+    const key = trimmed.slice(0, colon).trim();
+    const rawVal = trimmed.slice(colon + 1).trim();
+    result[key] = rawVal.replace(/^["']|["']$/g, '');
+  }
+  return result;
+}
+
+function collectFiles(dirPath) {
+  const files = [];
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectFiles(full));
+    } else {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
+function validateSkillFolder() {
+  const errors = [];
+  const skillPath = path.join(ROOT, 'skill', 'code-cleanup', 'SKILL.md');
+  if (!fs.existsSync(skillPath)) {
+    return ['Missing skill/code-cleanup/SKILL.md'];
+  }
+  const content = fs.readFileSync(skillPath, 'utf8');
+  const lines = content.split(/\r?\n/);
+  if (lines.length >= 500) {
+    errors.push(`SKILL.md must be under 500 lines (found ${lines.length})`);
+  }
+  if (!/^---\r?\nname:\s*code-cleanup\r?\ndescription:\s*.+/m.test(content)) {
+    errors.push('SKILL.md frontmatter must declare name: code-cleanup and description');
+  }
+  const refs = [
+    'references/report_template.md',
+    'references/js_ts.md',
+    'references/python.md',
+    'references/dead_code_pitfalls.md',
+    'scripts/detect-stack.mjs',
+    'scripts/check-clean-tree.mjs',
+    'scripts/run-scan.mjs',
+  ];
+  for (const ref of refs) {
+    const target = path.join(ROOT, 'skill', 'code-cleanup', ref);
+    if (!fs.existsSync(target)) {
+      errors.push(`Missing referenced skill asset: skill/code-cleanup/${ref}`);
+    }
+  }
+  return errors;
+}
+
+function main() {
+  const errors = [...validateSkillFolder()];
+  const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const expectedVersion = rootPkg.version;
+
+  for (const pack of PLUGIN_PACKS) {
+    const packDir = path.join(ROOT, pack.dir);
+    if (!fs.existsSync(packDir)) {
+      errors.push(`Missing plugin folder: ${pack.dir}`);
+      continue;
+    }
+
+    const manifestPath = path.join(packDir, pack.manifest);
+    if (!fs.existsSync(manifestPath)) {
+      errors.push(`Missing manifest: ${pack.dir}/${pack.manifest}`);
+      continue;
+    }
+
+    let parsed;
+    try {
+      const raw = fs.readFileSync(manifestPath, 'utf8');
+      parsed = pack.type === 'json' ? JSON.parse(raw) : parseSimpleYaml(raw);
+    } catch (err) {
+      errors.push(`Invalid ${pack.manifest} in ${pack.dir}: ${err.message}`);
+      continue;
+    }
+
+    for (const reqField of ['name', 'version', 'description']) {
+      if (!parsed[reqField]) {
+        errors.push(`${pack.dir}/${pack.manifest} missing required field "${reqField}"`);
+      }
+    }
+    if (parsed.version !== expectedVersion) {
+      errors.push(
+        `${pack.dir}/${pack.manifest} version "${parsed.version}" !== root version "${expectedVersion}"`,
+      );
+    }
+
+    // Verify relative path references in JSON manifests exist
+    for (const pathKey of ['skills', 'commands', 'rules', 'main']) {
+      const val = parsed[pathKey];
+      if (typeof val === 'string' && val.startsWith('./')) {
+        const target = path.resolve(packDir, val);
+        if (!fs.existsSync(target)) {
+          errors.push(`${pack.dir}/${pack.manifest} references missing path "${val}"`);
+        }
+      }
+    }
+
+    if (!fs.existsSync(path.join(packDir, 'README.md'))) {
+      errors.push(`Missing README.md in ${pack.dir}`);
+    }
+
+    const fullSkill = path.join(packDir, 'skills', 'code-cleanup', 'SKILL.md');
+    const scanSkill = path.join(packDir, 'skills', 'code-cleanup-scan', 'SKILL.md');
+    if (!fs.existsSync(fullSkill)) {
+      errors.push(`Missing skills/code-cleanup/SKILL.md in ${pack.dir}`);
+    }
+    if (!fs.existsSync(scanSkill)) {
+      errors.push(`Missing skills/code-cleanup-scan/SKILL.md in ${pack.dir}`);
+    }
+
+    // Check Claude marketplace.json if present
+    if (pack.dir === '.claude-plugin') {
+      const mktPath = path.join(packDir, 'marketplace.json');
+      if (!fs.existsSync(mktPath)) {
+        errors.push('Missing .claude-plugin/marketplace.json');
+      } else {
+        const mkt = JSON.parse(fs.readFileSync(mktPath, 'utf8'));
+        if (mkt.version !== expectedVersion) {
+          errors.push(`.claude-plugin/marketplace.json version mismatch`);
+        }
+      }
+    }
+
+    // Check OpenCode specific entries
+    if (pack.dir === '.opencode') {
+      for (const req of [
+        'commands/code-cleanup.md',
+        'commands/code-cleanup-scan.md',
+        'agents/code-cleanup.md',
+        'plugins/code-cleanup.ts',
+      ]) {
+        if (!fs.existsSync(path.join(packDir, req))) {
+          errors.push(`Missing .opencode/${req}`);
+        }
+      }
+    }
+
+    // Check Hermès __init__.py
+    if (pack.dir === '.hermes-plugin') {
+      if (!fs.existsSync(path.join(packDir, '__init__.py'))) {
+        errors.push('Missing .hermes-plugin/__init__.py');
+      }
+    }
+
+    // Scan files inside pack for forbidden secrets or local paths & verify shared scripts are referenced
+    const files = collectFiles(packDir);
+    let hasScriptRef = false;
+    for (const file of files) {
+      const text = fs.readFileSync(file, 'utf8');
+      if (text.includes('node skill/code-cleanup/scripts/')) {
+        hasScriptRef = true;
+      }
+      for (const pat of FORBIDDEN_PATTERNS) {
+        if (pat.test(text)) {
+          errors.push(`Forbidden secret/local path pattern found in ${path.relative(ROOT, file)}`);
+        }
+      }
+    }
+    if (!hasScriptRef) {
+      errors.push(`${pack.dir} does not reference shared skill/code-cleanup/scripts/*.mjs`);
+    }
+  }
+
+  if (errors.length > 0) {
+    console.error('Plugin validation failed:');
+    for (const err of errors) console.error(`  - ${err}`);
+    process.exit(1);
+  }
+
+  console.log(
+    `Validated all ${PLUGIN_PACKS.length} plugin packs and skill/code-cleanup (v${expectedVersion}).`,
+  );
+}
+
+main();

@@ -1,0 +1,47 @@
+name: Deploy Production
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  deploy-production:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote staging image without rebuilding
+        id: promote
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          VERSION="${GITHUB_REF_NAME}"
+          docker buildx imagetools create -t "${IMAGE}:${VERSION}" -t "${IMAGE}:production" "${IMAGE}:staging"
+          echo "image=${IMAGE}:${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy with DB backup, health check, and auto-rollback
+        if: env.DEPLOY_HOST != ''
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          IMAGE: ${{ steps.promote.outputs.image }}
+        run: |
+          install -m 600 <(printf '%s\n' "$DEPLOY_SSH_KEY") /tmp/deploy_key
+          scp -i /tmp/deploy_key -o StrictHostKeyChecking=accept-new scripts/deploy.sh docker/docker-compose.yml "deploy@${DEPLOY_HOST}:/opt/code-cleanup/"
+          if ssh -i /tmp/deploy_key "deploy@${DEPLOY_HOST}" "cd /opt/code-cleanup && bash deploy.sh '$IMAGE' docker-compose.yml http://127.0.0.1:3000/api/health"; then
+            echo "Production deploy succeeded for $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Production deploy failed and rolled back automatically" >> "$GITHUB_STEP_SUMMARY"
+            rm -f /tmp/deploy_key
+            exit 1
+          fi
+          rm -f /tmp/deploy_key

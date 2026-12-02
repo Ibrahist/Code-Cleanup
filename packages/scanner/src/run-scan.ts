@@ -1,0 +1,483 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { checkCleanTree } from './check-clean-tree.js';
+import {
+  isProtectedFile,
+  loadCleanupConfig,
+  loadGitignorePatterns,
+  resolveSafeProjectPath,
+} from './config.js';
+import { detectStack } from './detect-stack.js';
+import { createUnifiedDiff } from './diff.js';
+import { execCommand, resolveJsToolCommand } from './exec.js';
+import {
+  normalizeDepcheckOutput,
+  normalizeEslintOutput,
+  normalizeGofmtOutput,
+  normalizeGolangciOutput,
+  normalizeJscpdOutput,
+  normalizeKnipOutput,
+  normalizeMadgeOutput,
+  normalizePrettierOutput,
+  normalizeRuffOutput,
+  normalizeTscOutput,
+  toRelativeFile,
+  type EslintFileResult,
+} from './normalize.js';
+import { calculateHealthScore, generateCleanupReport, triage } from './triage.js';
+import type {
+  BaselineResult,
+  Finding,
+  ScanOptions,
+  ScanProgressEvent,
+  ScanResult,
+  StackInfo,
+  ToolExecutionSummary,
+  ToolName,
+} from './types.js';
+
+function emit(
+  onProgress: ScanOptions['onProgress'],
+  stage: ScanProgressEvent['stage'],
+  message: string,
+  progress?: number,
+  tool?: ToolName,
+): void {
+  onProgress?.({
+    stage,
+    message,
+    progress,
+    tool,
+    timestamp: new Date().toISOString(),
+  });
+}
+
+export function runBaselineChecks(projectPath: string, stack: StackInfo): BaselineResult {
+  let ranTests = false;
+  let testsPassed = false;
+  let testExitCode: number | null = null;
+  let testOutput = '';
+
+  if (stack.testCommand && stack.testCommand.length > 0) {
+    ranTests = true;
+    const [cmd, ...args] = stack.testCommand;
+    const bin =
+      process.platform === 'win32' && (cmd === 'pnpm' || cmd === 'npm' || cmd === 'yarn')
+        ? `${cmd}.cmd`
+        : cmd!;
+    const res = execCommand(bin, args, { cwd: projectPath, timeoutMs: 180_000 });
+    testExitCode = res.exitCode;
+    testsPassed = !res.missingBinary && !res.timedOut && res.exitCode === 0;
+    testOutput = `${res.stdout}\n${res.stderr}`.trim().slice(0, 8000);
+  }
+
+  let ranBuild = false;
+  let buildPassed = false;
+  let buildExitCode: number | null = null;
+  let buildOutput = '';
+
+  if (stack.buildCommand && stack.buildCommand.length > 0) {
+    ranBuild = true;
+    const [cmd, ...args] = stack.buildCommand;
+    const bin =
+      process.platform === 'win32' && (cmd === 'pnpm' || cmd === 'npm' || cmd === 'yarn')
+        ? `${cmd}.cmd`
+        : cmd!;
+    const res = execCommand(bin, args, { cwd: projectPath, timeoutMs: 180_000 });
+    buildExitCode = res.exitCode;
+    buildPassed = !res.missingBinary && !res.timedOut && res.exitCode === 0;
+    buildOutput = `${res.stdout}\n${res.stderr}`.trim().slice(0, 8000);
+  }
+
+  return {
+    ranTests,
+    testsPassed,
+    testExitCode,
+    testOutput,
+    ranBuild,
+    buildPassed,
+    buildExitCode,
+    buildOutput,
+  };
+}
+
+function isToolAvailableInStack(stack: StackInfo, tool: ToolName): boolean {
+  const entry = stack.tools.find((t) => t.name === tool);
+  return Boolean(entry?.installed);
+}
+
+/**
+ * Run deterministic static analysis tools against a repository without modifying files.
+ */
+export async function runScan(options: ScanOptions): Promise<ScanResult> {
+  const safePath = resolveSafeProjectPath(options.projectPath, options.allowedRoot);
+  emit(options.onProgress, 'init', `Validating project path ${safePath}`, 5);
+
+  const config = loadCleanupConfig(safePath, options.configOverrides);
+  const gitignorePatterns = loadGitignorePatterns(safePath);
+
+  emit(options.onProgress, 'detect', 'Detecting project stack and installed tools', 12);
+  const stack = detectStack(safePath);
+  const cleanTree = checkCleanTree(safePath);
+
+  let baseline: BaselineResult = {
+    ranTests: false,
+    testsPassed: false,
+    testExitCode: null,
+    testOutput: '',
+    ranBuild: false,
+    buildPassed: false,
+    buildExitCode: null,
+    buildOutput: '',
+  };
+
+  if (options.runBaseline !== false) {
+    emit(options.onProgress, 'baseline', 'Running baseline tests and build', 22);
+    baseline = runBaselineChecks(safePath, stack);
+  }
+
+  const toolSummaries: ToolExecutionSummary[] = [];
+  const rawFindings: Finding[] = [];
+
+  const isJsOrTs = stack.languages.includes('javascript') || stack.languages.includes('typescript');
+
+  const recordSkipped = (
+    tool: ToolName,
+    status: ToolExecutionSummary['status'],
+    message: string,
+  ): void => {
+    toolSummaries.push({
+      tool,
+      status,
+      durationMs: 0,
+      findingsCount: 0,
+      message,
+    });
+  };
+
+  // 1. ESLint
+  if (!isJsOrTs) {
+    recordSkipped('eslint', 'skipped-stack', 'Not a JS/TS project');
+  } else if (!config.tools.eslint) {
+    recordSkipped('eslint', 'skipped-disabled', 'Disabled in settings');
+  } else if (!isToolAvailableInStack(stack, 'eslint')) {
+    recordSkipped('eslint', 'skipped-missing', 'eslint not installed in project or PATH');
+  } else {
+    emit(options.onProgress, 'scan', 'Running ESLint (--fix-dry-run)', 35, 'eslint');
+    const inv = resolveJsToolCommand(safePath, 'eslint', [
+      '.',
+      '--format',
+      'json',
+      '--fix-dry-run',
+      '--no-error-on-unmatched-pattern',
+    ]);
+    const res = execCommand(inv.command, inv.args, { cwd: safePath });
+    if (res.missingBinary) {
+      recordSkipped('eslint', 'skipped-missing', 'eslint binary not found');
+    } else if (!res.stdout.trim().startsWith('[')) {
+      toolSummaries.push({
+        tool: 'eslint',
+        status: 'failed',
+        durationMs: res.durationMs,
+        findingsCount: 0,
+        message: res.stderr.trim().slice(0, 300) || 'ESLint produced non-JSON output',
+      });
+    } else {
+      const diffMap = new Map<string, string>();
+      try {
+        const parsed = JSON.parse(res.stdout) as EslintFileResult[];
+        for (const entry of parsed) {
+          if (typeof entry.output === 'string' && fs.existsSync(entry.filePath)) {
+            const rel = toRelativeFile(safePath, entry.filePath);
+            const original = fs.readFileSync(entry.filePath, 'utf8');
+            const diff = createUnifiedDiff(rel, original, entry.output);
+            if (diff) diffMap.set(rel, diff);
+          }
+        }
+      } catch {
+        // ignore diff parse failure
+      }
+      const normalized = normalizeEslintOutput(safePath, res.stdout, diffMap);
+      rawFindings.push(...normalized);
+      toolSummaries.push({
+        tool: 'eslint',
+        status: 'ran',
+        durationMs: res.durationMs,
+        findingsCount: normalized.length,
+      });
+    }
+  }
+
+  // 2. Prettier
+  if (!isJsOrTs) {
+    recordSkipped('prettier', 'skipped-stack', 'Not a JS/TS project');
+  } else if (!config.tools.prettier) {
+    recordSkipped('prettier', 'skipped-disabled', 'Disabled in settings');
+  } else if (!isToolAvailableInStack(stack, 'prettier')) {
+    recordSkipped('prettier', 'skipped-missing', 'prettier not installed in project or PATH');
+  } else {
+    emit(options.onProgress, 'scan', 'Checking formatting with Prettier', 45, 'prettier');
+    const inv = resolveJsToolCommand(safePath, 'prettier', ['--list-different', '.']);
+    const res = execCommand(inv.command, inv.args, { cwd: safePath });
+    if (res.missingBinary) {
+      recordSkipped('prettier', 'skipped-missing', 'prettier binary not found');
+    } else if (res.exitCode !== 0 && res.exitCode !== 1) {
+      toolSummaries.push({
+        tool: 'prettier',
+        status: 'failed',
+        durationMs: res.durationMs,
+        findingsCount: 0,
+        message: res.stderr.trim().slice(0, 300) || 'Prettier failed',
+      });
+    } else {
+      const files = res.stdout
+        .split(/\r?\n/)
+        .map((f) => f.trim())
+        .filter((f) => f.length > 0 && !isProtectedFile(f, config.ignorePaths, gitignorePatterns));
+      const diffMap = new Map<string, string>();
+      for (const file of files.slice(0, 50)) {
+        const abs = path.resolve(safePath, file);
+        if (!fs.existsSync(abs)) continue;
+        const original = fs.readFileSync(abs, 'utf8');
+        const fmtInv = resolveJsToolCommand(safePath, 'prettier', ['--stdin-filepath', file]);
+        const fmtRes = execCommand(fmtInv.command, fmtInv.args, {
+          cwd: safePath,
+          input: original,
+          timeoutMs: 15_000,
+        });
+        if (fmtRes.exitCode === 0 && fmtRes.stdout !== original) {
+          const rel = toRelativeFile(safePath, abs);
+          const diff = createUnifiedDiff(rel, original, fmtRes.stdout);
+          if (diff) diffMap.set(rel, diff);
+        }
+      }
+      const normalized = normalizePrettierOutput(safePath, files, diffMap);
+      rawFindings.push(...normalized);
+      toolSummaries.push({
+        tool: 'prettier',
+        status: 'ran',
+        durationMs: res.durationMs,
+        findingsCount: normalized.length,
+      });
+    }
+  }
+
+  // 3. TypeScript compiler
+  if (!stack.hasTypeScript) {
+    recordSkipped('tsc', 'skipped-stack', 'TypeScript not detected');
+  } else if (!config.tools.tsc) {
+    recordSkipped('tsc', 'skipped-disabled', 'Disabled in settings');
+  } else if (!isToolAvailableInStack(stack, 'tsc')) {
+    recordSkipped('tsc', 'skipped-missing', 'tsc not installed in project or PATH');
+  } else {
+    emit(options.onProgress, 'scan', 'Typechecking with tsc --noEmit', 55, 'tsc');
+    const inv = resolveJsToolCommand(safePath, 'tsc', ['--noEmit', '--pretty', 'false']);
+    const res = execCommand(inv.command, inv.args, { cwd: safePath });
+    if (res.missingBinary) {
+      recordSkipped('tsc', 'skipped-missing', 'tsc binary not found');
+    } else {
+      const combined = `${res.stdout}\n${res.stderr}`;
+      const normalized = normalizeTscOutput(safePath, combined);
+      rawFindings.push(...normalized);
+      toolSummaries.push({
+        tool: 'tsc',
+        status: 'ran',
+        durationMs: res.durationMs,
+        findingsCount: normalized.length,
+      });
+    }
+  }
+
+  // 4. Knip
+  if (!isJsOrTs) {
+    recordSkipped('knip', 'skipped-stack', 'Not a JS/TS project');
+  } else if (!config.tools.knip) {
+    recordSkipped('knip', 'skipped-disabled', 'Disabled in settings');
+  } else if (!isToolAvailableInStack(stack, 'knip')) {
+    recordSkipped('knip', 'skipped-missing', 'knip not installed in project or PATH');
+  } else {
+    emit(options.onProgress, 'scan', 'Detecting dead code with knip', 63, 'knip');
+    const inv = resolveJsToolCommand(safePath, 'knip', ['--reporter', 'json']);
+    const res = execCommand(inv.command, inv.args, { cwd: safePath });
+    if (res.missingBinary) {
+      recordSkipped('knip', 'skipped-missing', 'knip binary not found');
+    } else {
+      const normalized = normalizeKnipOutput(safePath, res.stdout);
+      rawFindings.push(...normalized);
+      toolSummaries.push({
+        tool: 'knip',
+        status: 'ran',
+        durationMs: res.durationMs,
+        findingsCount: normalized.length,
+      });
+    }
+  }
+
+  // 5. Depcheck
+  if (!isJsOrTs) {
+    recordSkipped('depcheck', 'skipped-stack', 'Not a JS/TS project');
+  } else if (!config.tools.depcheck) {
+    recordSkipped('depcheck', 'skipped-disabled', 'Disabled in settings');
+  } else if (!isToolAvailableInStack(stack, 'depcheck')) {
+    recordSkipped('depcheck', 'skipped-missing', 'depcheck not installed in project or PATH');
+  } else {
+    emit(options.onProgress, 'scan', 'Checking unused dependencies with depcheck', 70, 'depcheck');
+    const inv = resolveJsToolCommand(safePath, 'depcheck', ['--json']);
+    const res = execCommand(inv.command, inv.args, { cwd: safePath });
+    if (res.missingBinary) {
+      recordSkipped('depcheck', 'skipped-missing', 'depcheck binary not found');
+    } else {
+      const normalized = normalizeDepcheckOutput(safePath, res.stdout);
+      rawFindings.push(...normalized);
+      toolSummaries.push({
+        tool: 'depcheck',
+        status: 'ran',
+        durationMs: res.durationMs,
+        findingsCount: normalized.length,
+      });
+    }
+  }
+
+  // 6. Madge
+  if (!isJsOrTs) {
+    recordSkipped('madge', 'skipped-stack', 'Not a JS/TS project');
+  } else if (!config.tools.madge) {
+    recordSkipped('madge', 'skipped-disabled', 'Disabled in settings');
+  } else if (!isToolAvailableInStack(stack, 'madge')) {
+    recordSkipped('madge', 'skipped-missing', 'madge not installed in project or PATH');
+  } else {
+    emit(options.onProgress, 'scan', 'Checking circular dependencies with madge', 76, 'madge');
+    const inv = resolveJsToolCommand(safePath, 'madge', ['--circular', '--json', '.']);
+    const res = execCommand(inv.command, inv.args, { cwd: safePath });
+    if (res.missingBinary) {
+      recordSkipped('madge', 'skipped-missing', 'madge binary not found');
+    } else {
+      const normalized = normalizeMadgeOutput(safePath, res.stdout);
+      rawFindings.push(...normalized);
+      toolSummaries.push({
+        tool: 'madge',
+        status: 'ran',
+        durationMs: res.durationMs,
+        findingsCount: normalized.length,
+      });
+    }
+  }
+
+  // 7. jscpd
+  if (!isJsOrTs) {
+    recordSkipped('jscpd', 'skipped-stack', 'Not a JS/TS project');
+  } else if (!config.tools.jscpd) {
+    recordSkipped('jscpd', 'skipped-disabled', 'Disabled in settings');
+  } else if (!isToolAvailableInStack(stack, 'jscpd')) {
+    recordSkipped('jscpd', 'skipped-missing', 'jscpd not installed in project or PATH');
+  } else {
+    emit(options.onProgress, 'scan', 'Checking code duplication with jscpd', 82, 'jscpd');
+    const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'code-cleanup-jscpd-'));
+    try {
+      const inv = resolveJsToolCommand(safePath, 'jscpd', [
+        '--reporters',
+        'json',
+        '--output',
+        tmpOut,
+        '--min-tokens',
+        String(config.minDuplicationTokens),
+        '--silent',
+        '.',
+      ]);
+      const res = execCommand(inv.command, inv.args, { cwd: safePath });
+      const reportFile = path.join(tmpOut, 'jscpd-report.json');
+      const reportRaw = fs.existsSync(reportFile) ? fs.readFileSync(reportFile, 'utf8') : '';
+      const normalized = normalizeJscpdOutput(safePath, reportRaw);
+      rawFindings.push(...normalized);
+      toolSummaries.push({
+        tool: 'jscpd',
+        status: 'ran',
+        durationMs: res.durationMs,
+        findingsCount: normalized.length,
+      });
+    } finally {
+      fs.rmSync(tmpOut, { recursive: true, force: true });
+    }
+  }
+
+  // 8. Python Ruff
+  if (stack.languages.includes('python') && config.tools.ruff) {
+    if (isToolAvailableInStack(stack, 'ruff')) {
+      emit(options.onProgress, 'scan', 'Running Ruff on Python files', 86, 'ruff');
+      const res = execCommand('ruff', ['check', '--output-format', 'json', '.'], {
+        cwd: safePath,
+      });
+      const normalized = normalizeRuffOutput(safePath, res.stdout);
+      rawFindings.push(...normalized);
+      toolSummaries.push({
+        tool: 'ruff',
+        status: 'ran',
+        durationMs: res.durationMs,
+        findingsCount: normalized.length,
+      });
+    } else {
+      recordSkipped('ruff', 'skipped-missing', 'ruff not installed');
+    }
+  }
+
+  // 9. Go tools
+  if (stack.languages.includes('go')) {
+    if (config.tools.gofmt && isToolAvailableInStack(stack, 'gofmt')) {
+      const res = execCommand('gofmt', ['-l', '.'], { cwd: safePath });
+      const normalized = normalizeGofmtOutput(safePath, res.stdout);
+      rawFindings.push(...normalized);
+      toolSummaries.push({
+        tool: 'gofmt',
+        status: 'ran',
+        durationMs: res.durationMs,
+        findingsCount: normalized.length,
+      });
+    }
+    if (config.tools['golangci-lint'] && isToolAvailableInStack(stack, 'golangci-lint')) {
+      const res = execCommand('golangci-lint', ['run', '--out-format', 'json'], {
+        cwd: safePath,
+      });
+      const normalized = normalizeGolangciOutput(safePath, res.stdout);
+      rawFindings.push(...normalized);
+      toolSummaries.push({
+        tool: 'golangci-lint',
+        status: 'ran',
+        durationMs: res.durationMs,
+        findingsCount: normalized.length,
+      });
+    }
+  }
+
+  emit(options.onProgress, 'triage', 'Triaging findings into SAFE / REVIEW / REPORT_ONLY', 90);
+  const filtered = rawFindings.filter((f) => config.ruleOverrides[f.rule] !== 'off');
+  const findings = triage(filtered, {
+    projectPath: safePath,
+    config,
+    baseline,
+  });
+
+  const health = calculateHealthScore(findings);
+  const scannedAt = new Date().toISOString();
+
+  emit(options.onProgress, 'report', 'Generating CLEANUP_REPORT.md', 96);
+  const partialResult: Omit<ScanResult, 'reportMarkdown'> = {
+    projectPath: safePath,
+    stack,
+    cleanTree,
+    config,
+    baseline,
+    toolSummaries,
+    findings,
+    health,
+    scannedAt,
+  };
+
+  const reportMarkdown = generateCleanupReport(partialResult);
+  emit(options.onProgress, 'done', `Scan complete (health score ${health.score}/100)`, 100);
+
+  return {
+    ...partialResult,
+    reportMarkdown,
+  };
+}
