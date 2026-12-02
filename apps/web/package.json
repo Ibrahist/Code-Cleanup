@@ -16,7 +16,7 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.39.0",
+    "@anthropic-ai/sdk": "^1.14.0",
     "@code-cleanup/scanner": "workspace:*",
     "@tanstack/react-query": "^5.75.5",
     "@tanstack/react-table": "^8.21.3",
