@@ -7,7 +7,7 @@ import { POST as postProject, GET as getProjects } from '../app/api/projects/rou
 import { POST as postExplain } from '../app/api/explain/route';
 import { GET as getSettings, PUT as putSettings } from '../app/api/settings/route';
 import { resetDbForTests } from '../lib/db';
-import { resetEnvCache } from '../lib/env';
+import { getEnv, resetEnvCache } from '../lib/env';
 import { resetRateLimitsForTests } from '../lib/rate-limit';
 
 let tmpRoot = '';
@@ -194,5 +194,60 @@ describe('API route handlers', () => {
       }),
     );
     expect(validRes.status).toBe(201);
+  });
+
+  it('refuses to start in hosted mode without strong AUTH_SECRET and GitHub OAuth credentials, and denies non-allowlisted users by default', async () => {
+    const prevMode = process.env.CODE_CLEANUP_MODE;
+    const prevSecret = process.env.AUTH_SECRET;
+    const prevGhId = process.env.AUTH_GITHUB_ID;
+    const prevGhSecret = process.env.AUTH_GITHUB_SECRET;
+    const prevAllowed = process.env.AUTH_ALLOWED_USERS;
+
+    try {
+      process.env.CODE_CLEANUP_MODE = 'hosted';
+      delete process.env.AUTH_SECRET;
+      delete process.env.AUTH_GITHUB_ID;
+      delete process.env.AUTH_GITHUB_SECRET;
+      delete process.env.AUTH_ALLOWED_USERS;
+      resetEnvCache();
+
+      // Missing AUTH_SECRET must throw
+      expect(() => getEnv()).toThrow(/AUTH_SECRET/i);
+
+      // Missing GitHub OAuth credentials must throw
+      process.env.AUTH_SECRET = 'a-strong-random-hosted-secret-value-123456';
+      resetEnvCache();
+      expect(() => getEnv()).toThrow(/AUTH_GITHUB_ID|AUTH_GITHUB_SECRET/i);
+
+      // Complete hosted config loads and parses allow-list
+      process.env.AUTH_GITHUB_ID = 'gh-client-id';
+      process.env.AUTH_GITHUB_SECRET = 'gh-client-secret';
+      resetEnvCache();
+      const envEmptyList = getEnv();
+      expect(envEmptyList.CODE_CLEANUP_MODE).toBe('hosted');
+
+      const { isUserAllowed } = await import('../lib/auth');
+      // Deny by default when AUTH_ALLOWED_USERS is empty
+      expect(isUserAllowed({ email: 'anyone@example.com', login: 'randomuser' }, [])).toBe(false);
+      // Deny non-listed user
+      expect(
+        isUserAllowed({ email: 'other@example.com', login: 'other' }, ['alice', 'bob@corp.com']),
+      ).toBe(false);
+      // Allow listed login or email (case-insensitive)
+      expect(isUserAllowed({ login: 'Alice' }, ['alice', 'bob@corp.com'])).toBe(true);
+      expect(isUserAllowed({ email: 'BOB@CORP.COM' }, ['alice', 'bob@corp.com'])).toBe(true);
+    } finally {
+      if (prevMode === undefined) delete process.env.CODE_CLEANUP_MODE;
+      else process.env.CODE_CLEANUP_MODE = prevMode;
+      if (prevSecret === undefined) delete process.env.AUTH_SECRET;
+      else process.env.AUTH_SECRET = prevSecret;
+      if (prevGhId === undefined) delete process.env.AUTH_GITHUB_ID;
+      else process.env.AUTH_GITHUB_ID = prevGhId;
+      if (prevGhSecret === undefined) delete process.env.AUTH_GITHUB_SECRET;
+      else process.env.AUTH_GITHUB_SECRET = prevGhSecret;
+      if (prevAllowed === undefined) delete process.env.AUTH_ALLOWED_USERS;
+      else process.env.AUTH_ALLOWED_USERS = prevAllowed;
+      resetEnvCache();
+    }
   });
 });

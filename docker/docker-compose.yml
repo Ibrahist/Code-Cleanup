@@ -14,8 +14,14 @@ services:
       DATABASE_URL: ${DATABASE_URL:-/app/data/code-cleanup.db}
       MAX_CONCURRENT_SCANS: ${MAX_CONCURRENT_SCANS:-2}
       SCAN_SANDBOX_MODE: ${SCAN_SANDBOX_MODE:-host}
+      SCAN_SANDBOX_IMAGE: ${SCAN_SANDBOX_IMAGE:-code-cleanup-sandbox:latest}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
       AUTH_SECRET: ${AUTH_SECRET:-}
+      AUTH_GITHUB_ID: ${AUTH_GITHUB_ID:-}
+      AUTH_GITHUB_SECRET: ${AUTH_GITHUB_SECRET:-}
+      AUTH_ALLOWED_USERS: ${AUTH_ALLOWED_USERS:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       - cleanup_data:/app/data

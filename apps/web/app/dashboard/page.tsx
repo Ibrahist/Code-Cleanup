@@ -47,20 +47,28 @@ export default function DashboardPage() {
     queryKey: ['projects'],
     queryFn: async () => {
       const res = await fetch('/api/projects');
+      if (res.status === 401) throw new Error('UNAUTHORIZED');
       if (!res.ok) throw new Error('Failed to load projects');
       return (await res.json()) as { projects: ProjectRecord[] };
     },
+    retry: false,
   });
 
   const runsQuery = useQuery({
     queryKey: ['runs'],
     queryFn: async () => {
       const res = await fetch('/api/runs');
+      if (res.status === 401) throw new Error('UNAUTHORIZED');
       if (!res.ok) throw new Error('Failed to load runs');
       return (await res.json()) as { runs: RunRecord[] };
     },
     refetchInterval: 4000,
+    retry: false,
   });
+
+  const isUnauthorized =
+    (projectsQuery.error instanceof Error && projectsQuery.error.message === 'UNAUTHORIZED') ||
+    (runsQuery.error instanceof Error && runsQuery.error.message === 'UNAUTHORIZED');
 
   const startScanMutation = useMutation({
     mutationFn: async (projectId: string) => {
@@ -126,6 +134,26 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      {isUnauthorized && (
+        <Card className="border-amber-500/40 bg-amber-500/5">
+          <CardHeader>
+            <CardTitle className="text-base">Sign in required</CardTitle>
+            <CardDescription>
+              This dashboard is running in hosted mode. Sign in with an authorized GitHub account to
+              view projects and scan runs.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <a
+              href="/api/auth/signin"
+              className="inline-flex items-center rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background hover:opacity-90"
+            >
+              Sign in with GitHub
+            </a>
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">

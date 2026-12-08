@@ -8,6 +8,8 @@ import {
   FiBookOpen,
   FiFolderPlus,
   FiLayout,
+  FiLogIn,
+  FiLogOut,
   FiMenu,
   FiMoon,
   FiSettings,
@@ -29,10 +31,31 @@ export function NavBar() {
   const pathname = usePathname();
   const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [authState, setAuthState] = React.useState<{
+    mode: 'local' | 'hosted';
+    authenticated: boolean;
+    authorized: boolean;
+    user: { name?: string | null; email?: string | null; login?: string | null } | null;
+  } | null>(null);
 
   React.useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
+
+  React.useEffect(() => {
+    let active = true;
+    fetch('/api/auth/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) setAuthState(data);
+      })
+      .catch(() => {
+        // ignore network errors on status check
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <header className="sticky top-3 z-30 mx-auto w-full max-w-5xl px-3 sm:px-6">
@@ -80,6 +103,25 @@ export function NavBar() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-1">
+          {authState?.mode === 'hosted' && !authState.authenticated && (
+            <a
+              href="/api/auth/signin"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background transition-opacity hover:opacity-90"
+            >
+              <FiLogIn className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Sign in</span>
+            </a>
+          )}
+          {authState?.mode === 'hosted' && authState.authenticated && (
+            <a
+              href="/api/auth/signout"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground dark:border-white/15"
+              title={authState.user?.login ?? authState.user?.email ?? 'Signed in'}
+            >
+              <FiLogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Sign out</span>
+            </a>
+          )}
           <Button
             type="button"
             variant="ghost"
