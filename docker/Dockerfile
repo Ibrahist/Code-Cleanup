@@ -10,7 +10,7 @@ COPY packages/scanner/package.json ./packages/scanner/package.json
 COPY apps/web/package.json ./apps/web/package.json
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
-RUN pnpm install --frozen-lockfile || pnpm install
+RUN pnpm install --frozen-lockfile
 
 FROM deps AS builder
 ENV NEXT_STANDALONE=1

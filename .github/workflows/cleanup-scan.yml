@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: '22'
           cache: pnpm
-      - run: pnpm install --frozen-lockfile || pnpm install
+      - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @code-cleanup/scanner build
       - name: Run dry-run scanner
         run: |

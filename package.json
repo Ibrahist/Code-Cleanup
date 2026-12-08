@@ -24,7 +24,7 @@
     "validate:plugins": "node scripts/validate-plugins.mjs",
     "package:skill": "node scripts/package-skill.mjs",
     "changeset": "changeset",
-    "version-packages": "changeset version && node scripts/sync-plugins.mjs"
+    "version-packages": "changeset version && pnpm --filter @code-cleanup/scanner build && node scripts/sync-plugins.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^2.29.4",
