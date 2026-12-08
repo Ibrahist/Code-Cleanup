@@ -138,6 +138,7 @@ export interface ScanOptions {
   allowedRoot?: string;
   dryRun?: boolean;
   runBaseline?: boolean;
+  allowLocalBinaries?: boolean;
   configOverrides?: Partial<CleanupConfig>;
   onProgress?: (event: ScanProgressEvent) => void;
 }

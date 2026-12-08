@@ -136,11 +136,26 @@ async function main(): Promise<void> {
         timestamp: new Date().toISOString(),
       });
     } else {
+      const isRemoteGitProject = Boolean(projectRow.gitUrl);
+      const effectiveRunBaseline = isRemoteGitProject ? false : !skipBaseline;
+      const allowLocalBinaries = !isRemoteGitProject;
+
+      if (isRemoteGitProject) {
+        appendRunLog(runId, logs, {
+          stage: 'init',
+          message:
+            'Warning: Scanning a remote Git-URL repository outside Docker sandbox (SCAN_SANDBOX_MODE!=docker). Baseline test/build scripts and repository-local binaries are disabled for safety; enable SCAN_SANDBOX_MODE=docker for full isolated scans.',
+          progress: 8,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
       result = await runScan({
         projectPath: safeProjectPath,
         allowedRoot,
         dryRun,
-        runBaseline: !skipBaseline,
+        runBaseline: effectiveRunBaseline,
+        allowLocalBinaries,
         configOverrides,
         onProgress: (ev) => appendRunLog(runId, logs, ev),
       });

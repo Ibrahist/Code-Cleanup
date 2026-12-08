@@ -78,7 +78,10 @@ function buildPackageManagerScriptCommand(pm: PackageManager, script: string): s
  * Inspect a project directory to detect languages, package manager, frameworks,
  * available test/build commands, and installed analysis tools.
  */
-export function detectStack(rootPathInput: string): StackInfo {
+export function detectStack(
+  rootPathInput: string,
+  options: { allowLocalBinaries?: boolean } = {},
+): StackInfo {
   const rootPath = path.resolve(rootPathInput);
   const pkg = readPackageJson(rootPath);
   const packageManager = detectPackageManager(rootPath);
@@ -150,7 +153,11 @@ export function detectStack(rootPathInput: string): StackInfo {
 
   const tools: ToolAvailability[] = [];
 
-  const gitCheck = checkBinaryInstalled(rootPath, 'git', ['--version']);
+  const binOpts = { allowLocalBinaries: options.allowLocalBinaries };
+
+  const gitCheck = checkBinaryInstalled(rootPath, 'git', ['--version'], {
+    allowLocalBinaries: false,
+  });
   tools.push({ name: 'git', ...gitCheck });
 
   const jsBins: Array<{ name: ToolName; bin: string }> = [
@@ -165,27 +172,27 @@ export function detectStack(rootPathInput: string): StackInfo {
 
   if (hasJs || hasTypeScript) {
     for (const item of jsBins) {
-      const check = checkBinaryInstalled(rootPath, item.bin, ['--version']);
+      const check = checkBinaryInstalled(rootPath, item.bin, ['--version'], binOpts);
       tools.push({ name: item.name, ...check });
     }
   }
 
   if (hasPython) {
-    const ruffCheck = checkBinaryInstalled(rootPath, 'ruff', ['--version']);
+    const ruffCheck = checkBinaryInstalled(rootPath, 'ruff', ['--version'], binOpts);
     tools.push({ name: 'ruff', ...ruffCheck });
   }
   if (hasGo) {
-    const gofmtCheck = checkBinaryInstalled(rootPath, 'gofmt', ['-h']);
+    const gofmtCheck = checkBinaryInstalled(rootPath, 'gofmt', ['-h'], binOpts);
     tools.push({
       name: 'gofmt',
       installed: !gofmtCheck.source.includes('missing'),
       source: gofmtCheck.source,
     });
-    const golangciCheck = checkBinaryInstalled(rootPath, 'golangci-lint', ['--version']);
+    const golangciCheck = checkBinaryInstalled(rootPath, 'golangci-lint', ['--version'], binOpts);
     tools.push({ name: 'golangci-lint', ...golangciCheck });
   }
   if (hasRust) {
-    const cargoCheck = checkBinaryInstalled(rootPath, 'cargo', ['--version']);
+    const cargoCheck = checkBinaryInstalled(rootPath, 'cargo', ['--version'], binOpts);
     tools.push({ name: 'cargo-fmt', ...cargoCheck });
     tools.push({ name: 'cargo-clippy', ...cargoCheck });
   }

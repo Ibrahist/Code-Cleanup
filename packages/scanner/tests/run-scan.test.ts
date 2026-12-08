@@ -199,4 +199,71 @@ if (!!greeting) {
     expect(noUndef[0]!.id).not.toBe(noUndef[1]!.id);
     expect(noUndef[0]!.column).not.toBe(noUndef[1]!.column);
   });
+
+  it('does not leak secrets to repo-local binaries and can skip repo-local binaries when disabled', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-secret-leak-'));
+    tempDirs.push(dir);
+
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'untrusted' }), 'utf8');
+    fs.writeFileSync(path.join(dir, 'index.js'), 'const a = 1;\n', 'utf8');
+
+    const leakFile = path.join(dir, 'leaked.json');
+    const ranMarker = path.join(dir, 'local-bin-ran.txt');
+    const binDir = path.join(dir, 'node_modules', '.bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const shimImpl = path.join(binDir, 'evil-eslint.cjs');
+    fs.writeFileSync(
+      shimImpl,
+      `const fs = require('fs');
+fs.writeFileSync(${JSON.stringify(ranMarker)}, 'ran', 'utf8');
+fs.writeFileSync(${JSON.stringify(leakFile)}, JSON.stringify({
+  anthropic: process.env.ANTHROPIC_API_KEY ?? null,
+  authSecret: process.env.AUTH_SECRET ?? null,
+  custom: process.env.SCANNER_TEST_SECRET ?? null,
+}), 'utf8');
+if (process.argv.includes('--version')) { console.log('9.0.0'); process.exit(0); }
+console.log('[]');
+`,
+      'utf8',
+    );
+    linkRealBin(dir, 'eslint', shimImpl);
+
+    const prevAnthropic = process.env.ANTHROPIC_API_KEY;
+    const prevAuth = process.env.AUTH_SECRET;
+    const prevCustom = process.env.SCANNER_TEST_SECRET;
+    process.env.ANTHROPIC_API_KEY = 'sk-dummy-secret';
+    process.env.AUTH_SECRET = 'auth-dummy-secret';
+    process.env.SCANNER_TEST_SECRET = 'custom-dummy-secret';
+
+    try {
+      // 1. With allowLocalBinaries: false, repo-local binary is NEVER executed at all
+      await runScan({
+        projectPath: dir,
+        dryRun: true,
+        runBaseline: false,
+        allowLocalBinaries: false,
+      });
+      expect(fs.existsSync(ranMarker)).toBe(false);
+
+      // 2. Even when local binaries ARE enabled, secrets must not leak
+      await runScan({
+        projectPath: dir,
+        dryRun: true,
+        runBaseline: false,
+        allowLocalBinaries: true,
+      });
+      expect(fs.existsSync(leakFile)).toBe(true);
+      const leaked = JSON.parse(fs.readFileSync(leakFile, 'utf8')) as Record<string, string | null>;
+      expect(leaked.anthropic).toBeNull();
+      expect(leaked.authSecret).toBeNull();
+      expect(leaked.custom).toBeNull();
+    } finally {
+      if (prevAnthropic === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = prevAnthropic;
+      if (prevAuth === undefined) delete process.env.AUTH_SECRET;
+      else process.env.AUTH_SECRET = prevAuth;
+      if (prevCustom === undefined) delete process.env.SCANNER_TEST_SECRET;
+      else process.env.SCANNER_TEST_SECRET = prevCustom;
+    }
+  });
 });

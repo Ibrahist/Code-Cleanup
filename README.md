@@ -244,6 +244,13 @@ docker build -f docker/Dockerfile.sandbox -t code-cleanup-sandbox:latest .
 
 When `SCAN_SANDBOX_MODE=docker`, `worker/scan-worker.ts` runs scans inside `code-cleanup-sandbox:latest` with `--network none`, `--memory 1g`, `--cpus 1`, `--read-only`, and `/workspace:ro`.
 
+### Security & Code Execution Notice
+
+Scanning a repository executes code from that repository (such as ESLint/Prettier/Knip configs and plugins, plus `test` and `build` scripts during baseline verification). To limit blast radius:
+
+- Child processes spawned by `@code-cleanup/scanner` receive only a minimal allow-listed environment (`PATH`, locale, temp dirs, toolchain paths) and never inherit server secrets (`ANTHROPIC_API_KEY`, `AUTH_SECRET`, OAuth secrets, or `DATABASE_URL`).
+- Remote Git-URL projects scanned without `SCAN_SANDBOX_MODE=docker` automatically disable baseline script execution and repository-local `node_modules/.bin` binaries; always use `SCAN_SANDBOX_MODE=docker` when scanning untrusted repositories.
+
 ## Development, Testing & Plugin Sync
 
 ```bash

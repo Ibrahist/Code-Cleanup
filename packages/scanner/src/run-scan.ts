@@ -119,8 +119,9 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
   const config = loadCleanupConfig(safePath, options.configOverrides);
   const gitignorePatterns = loadGitignorePatterns(safePath);
 
+  const binOpts = { allowLocalBinaries: options.allowLocalBinaries };
   emit(options.onProgress, 'detect', 'Detecting project stack and installed tools', 12);
-  const stack = detectStack(safePath);
+  const stack = detectStack(safePath, binOpts);
   const cleanTree = checkCleanTree(safePath);
 
   let baseline: BaselineResult = {
@@ -168,12 +169,12 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     recordSkipped('eslint', 'skipped-missing', 'eslint not installed in project or PATH');
   } else {
     emit(options.onProgress, 'scan', 'Running ESLint', 35, 'eslint');
-    const inv = resolveJsToolCommand(safePath, 'eslint', [
-      '.',
-      '--format',
-      'json',
-      '--no-error-on-unmatched-pattern',
-    ]);
+    const inv = resolveJsToolCommand(
+      safePath,
+      'eslint',
+      ['.', '--format', 'json', '--no-error-on-unmatched-pattern'],
+      binOpts,
+    );
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('eslint', 'skipped-missing', 'eslint binary not found');
@@ -234,13 +235,12 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
         );
         if (hasFixable) {
           emit(options.onProgress, 'diff', 'Generating ESLint fix preview diffs', 38, 'eslint');
-          const dryInv = resolveJsToolCommand(safePath, 'eslint', [
-            '.',
-            '--format',
-            'json',
-            '--fix-dry-run',
-            '--no-error-on-unmatched-pattern',
-          ]);
+          const dryInv = resolveJsToolCommand(
+            safePath,
+            'eslint',
+            ['.', '--format', 'json', '--fix-dry-run', '--no-error-on-unmatched-pattern'],
+            binOpts,
+          );
           const dryRes = execCommand(dryInv.command, dryInv.args, { cwd: safePath });
           totalDurationMs += dryRes.durationMs;
           if (!dryRes.missingBinary && dryRes.stdout.trim().startsWith('[')) {
@@ -284,7 +284,7 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     recordSkipped('prettier', 'skipped-missing', 'prettier not installed in project or PATH');
   } else {
     emit(options.onProgress, 'scan', 'Checking formatting with Prettier', 45, 'prettier');
-    const inv = resolveJsToolCommand(safePath, 'prettier', ['--list-different', '.']);
+    const inv = resolveJsToolCommand(safePath, 'prettier', ['--list-different', '.'], binOpts);
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('prettier', 'skipped-missing', 'prettier binary not found');
@@ -306,7 +306,12 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
         const abs = path.resolve(safePath, file);
         if (!fs.existsSync(abs)) continue;
         const original = fs.readFileSync(abs, 'utf8');
-        const fmtInv = resolveJsToolCommand(safePath, 'prettier', ['--stdin-filepath', file]);
+        const fmtInv = resolveJsToolCommand(
+          safePath,
+          'prettier',
+          ['--stdin-filepath', file],
+          binOpts,
+        );
         const fmtRes = execCommand(fmtInv.command, fmtInv.args, {
           cwd: safePath,
           input: original,
@@ -338,7 +343,7 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     recordSkipped('tsc', 'skipped-missing', 'tsc not installed in project or PATH');
   } else {
     emit(options.onProgress, 'scan', 'Typechecking with tsc --noEmit', 55, 'tsc');
-    const inv = resolveJsToolCommand(safePath, 'tsc', ['--noEmit', '--pretty', 'false']);
+    const inv = resolveJsToolCommand(safePath, 'tsc', ['--noEmit', '--pretty', 'false'], binOpts);
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('tsc', 'skipped-missing', 'tsc binary not found');
@@ -364,7 +369,7 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     recordSkipped('knip', 'skipped-missing', 'knip not installed in project or PATH');
   } else {
     emit(options.onProgress, 'scan', 'Detecting dead code with knip', 63, 'knip');
-    const inv = resolveJsToolCommand(safePath, 'knip', ['--reporter', 'json']);
+    const inv = resolveJsToolCommand(safePath, 'knip', ['--reporter', 'json'], binOpts);
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('knip', 'skipped-missing', 'knip binary not found');
@@ -389,7 +394,7 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     recordSkipped('depcheck', 'skipped-missing', 'depcheck not installed in project or PATH');
   } else {
     emit(options.onProgress, 'scan', 'Checking unused dependencies with depcheck', 70, 'depcheck');
-    const inv = resolveJsToolCommand(safePath, 'depcheck', ['--json']);
+    const inv = resolveJsToolCommand(safePath, 'depcheck', ['--json'], binOpts);
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('depcheck', 'skipped-missing', 'depcheck binary not found');
@@ -414,7 +419,7 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     recordSkipped('madge', 'skipped-missing', 'madge not installed in project or PATH');
   } else {
     emit(options.onProgress, 'scan', 'Checking circular dependencies with madge', 76, 'madge');
-    const inv = resolveJsToolCommand(safePath, 'madge', ['--circular', '--json', '.']);
+    const inv = resolveJsToolCommand(safePath, 'madge', ['--circular', '--json', '.'], binOpts);
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('madge', 'skipped-missing', 'madge binary not found');
@@ -441,16 +446,21 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     emit(options.onProgress, 'scan', 'Checking code duplication with jscpd', 82, 'jscpd');
     const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'code-cleanup-jscpd-'));
     try {
-      const inv = resolveJsToolCommand(safePath, 'jscpd', [
-        '--reporters',
-        'json',
-        '--output',
-        tmpOut,
-        '--min-tokens',
-        String(config.minDuplicationTokens),
-        '--silent',
-        '.',
-      ]);
+      const inv = resolveJsToolCommand(
+        safePath,
+        'jscpd',
+        [
+          '--reporters',
+          'json',
+          '--output',
+          tmpOut,
+          '--min-tokens',
+          String(config.minDuplicationTokens),
+          '--silent',
+          '.',
+        ],
+        binOpts,
+      );
       const res = execCommand(inv.command, inv.args, { cwd: safePath });
       const reportFile = path.join(tmpOut, 'jscpd-report.json');
       const reportRaw = fs.existsSync(reportFile) ? fs.readFileSync(reportFile, 'utf8') : '';

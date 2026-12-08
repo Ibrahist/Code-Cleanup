@@ -75,4 +75,41 @@ describe('execCommand and binary resolution', () => {
     expect(res.installed).toBe(false);
     expect(res.source).toBe('missing');
   });
+
+  it('strips server secrets and non-allowlisted env vars from child processes', () => {
+    const dir = makeTempDir();
+    const prev = {
+      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+      AUTH_SECRET: process.env.AUTH_SECRET,
+      AUTH_GITHUB_SECRET: process.env.AUTH_GITHUB_SECRET,
+      DATABASE_URL: process.env.DATABASE_URL,
+      CUSTOM_SUPER_SECRET: process.env.CUSTOM_SUPER_SECRET,
+    };
+
+    try {
+      process.env.ANTHROPIC_API_KEY = 'sk-ant-secret-dummy';
+      process.env.AUTH_SECRET = 'super-secret-auth';
+      process.env.AUTH_GITHUB_SECRET = 'gh-oauth-secret';
+      process.env.DATABASE_URL = 'postgres://user:pass@host/db';
+      process.env.CUSTOM_SUPER_SECRET = 'should-not-leak';
+
+      const res = execCommand(process.execPath, ['-e', 'console.log(JSON.stringify(process.env))'], {
+        cwd: dir,
+      });
+      expect(res.exitCode).toBe(0);
+      const childEnv = JSON.parse(res.stdout) as Record<string, string | undefined>;
+      expect(childEnv.ANTHROPIC_API_KEY).toBeUndefined();
+      expect(childEnv.AUTH_SECRET).toBeUndefined();
+      expect(childEnv.AUTH_GITHUB_SECRET).toBeUndefined();
+      expect(childEnv.DATABASE_URL).toBeUndefined();
+      expect(childEnv.CUSTOM_SUPER_SECRET).toBeUndefined();
+      expect(childEnv.CI).toBe('true');
+      expect(childEnv.NO_COLOR).toBe('1');
+    } finally {
+      for (const [k, v] of Object.entries(prev)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
 });
