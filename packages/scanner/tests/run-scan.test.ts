@@ -8,6 +8,7 @@ import type { ScanProgressEvent } from '../src/types.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
 const REAL_ESLINT_BIN = path.join(REPO_ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js');
+const REAL_TSC_BIN = path.join(REPO_ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 
 function linkRealBin(projectDir: string, binName: string, entryScript: string): void {
   const binDir = path.join(projectDir, 'node_modules', '.bin');
@@ -265,5 +266,77 @@ console.log('[]');
       if (prevCustom === undefined) delete process.env.SCANNER_TEST_SECRET;
       else process.env.SCANNER_TEST_SECRET = prevCustom;
     }
+  });
+
+  it('reports crashed tools as failed and marks health score incomplete', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-crashed-tools-'));
+    tempDirs.push(dir);
+
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'broken-cfg' }), 'utf8');
+    // Broken tsconfig.json so real tsc crashes with config parse error (no file(line,col) diagnostics)
+    fs.writeFileSync(path.join(dir, 'tsconfig.json'), '{ invalid json', 'utf8');
+    fs.writeFileSync(path.join(dir, 'index.ts'), 'export const x = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(dir, 'knip.json'), '{ broken', 'utf8');
+    fs.writeFileSync(path.join(dir, '.depcheckrc'), '{ broken', 'utf8');
+    fs.writeFileSync(path.join(dir, 'app.py'), 'x = 1\n', 'utf8');
+    fs.writeFileSync(path.join(dir, 'go.mod'), 'module example.com/broken\n', 'utf8');
+
+    const binDir = path.join(dir, 'node_modules', '.bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    linkRealBin(dir, 'tsc', REAL_TSC_BIN);
+
+    const writeCrashingShim = (name: string, exitCode: number, errMsg: string) => {
+      const impl = path.join(binDir, `${name}-crash.cjs`);
+      fs.writeFileSync(
+        impl,
+        `if (process.argv.includes('--version')) { console.log('1.0.0'); process.exit(0); }
+console.error(${JSON.stringify(errMsg)});
+process.exit(${exitCode});
+`,
+        'utf8',
+      );
+      linkRealBin(dir, name, impl);
+    };
+
+    writeCrashingShim('knip', 1, 'SyntaxError: Invalid JSON in knip.json');
+    writeCrashingShim('depcheck', 1, 'Error: Invalid .depcheckrc');
+    writeCrashingShim('madge', 1, 'SyntaxError: Unexpected token');
+    writeCrashingShim('jscpd', 2, 'Error: jscpd crashed');
+    writeCrashingShim('ruff', 2, 'ruff failed: invalid pyproject.toml');
+    writeCrashingShim('golangci-lint', 3, 'Error: failed to load config');
+
+    const result = await runScan({
+      projectPath: dir,
+      dryRun: true,
+      runBaseline: false,
+      configOverrides: {
+        tools: {
+          eslint: false,
+          prettier: false,
+          tsc: true,
+          knip: true,
+          depcheck: true,
+          madge: true,
+          jscpd: true,
+          ruff: true,
+          gofmt: false,
+          'golangci-lint': true,
+          'cargo-fmt': false,
+          'cargo-clippy': false,
+        },
+      },
+    });
+
+    for (const tool of ['tsc', 'knip', 'depcheck', 'madge', 'jscpd', 'ruff', 'golangci-lint'] as const) {
+      const summary = result.toolSummaries.find((t) => t.tool === tool);
+      expect(summary?.status, `expected ${tool} to be failed`).toBe('failed');
+      expect(summary?.message, `expected ${tool} to have an error message`).toBeTruthy();
+    }
+
+    expect(result.health.incomplete).toBe(true);
+    expect(result.health.failedTools).toEqual(
+      expect.arrayContaining(['tsc', 'knip', 'depcheck', 'madge', 'jscpd', 'ruff', 'golangci-lint']),
+    );
+    expect(result.reportMarkdown).toMatch(/incomplete/i);
   });
 });

@@ -93,6 +93,8 @@ export const scannerOutputSchema = z.object({
   projectPath: z.string(),
   health: z.object({
     score: z.number(),
+    incomplete: z.boolean().optional(),
+    failedTools: z.array(z.string()).optional(),
     lintErrors: z.number(),
     lintWarnings: z.number(),
     formattingIssues: z.number(),

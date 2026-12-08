@@ -10,7 +10,7 @@ import {
 } from './config.js';
 import { detectStack } from './detect-stack.js';
 import { createUnifiedDiff } from './diff.js';
-import { execCommand, resolveJsToolCommand } from './exec.js';
+import { execCommand, resolveJsToolCommand, resolveLocalBin, resolvePathBin } from './exec.js';
 import {
   deduplicateFindingIds,
   normalizeDepcheckOutput,
@@ -107,6 +107,49 @@ export function runBaselineChecks(projectPath: string, stack: StackInfo): Baseli
 function isToolAvailableInStack(stack: StackInfo, tool: ToolName): boolean {
   const entry = stack.tools.find((t) => t.name === tool);
   return Boolean(entry?.installed);
+}
+
+function tryParseJson(
+  raw: string,
+  expected: 'object' | 'array',
+): { ok: true; value: unknown } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Empty output (expected JSON)' };
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (expected === 'array' && !Array.isArray(parsed)) {
+      return { ok: false, error: 'Expected JSON array output' };
+    }
+    if (expected === 'object' && (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))) {
+      return { ok: false, error: 'Expected JSON object output' };
+    }
+    return { ok: true, value: parsed };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Invalid JSON output' };
+  }
+}
+
+function resolveToolBinary(
+  cwd: string,
+  binName: string,
+  options: { allowLocalBinaries?: boolean },
+): string {
+  if (options.allowLocalBinaries !== false) {
+    const local = resolveLocalBin(cwd, binName);
+    if (local) return local;
+  }
+  return resolvePathBin(binName) ?? binName;
+}
+
+function extractFailureMessage(
+  stderr: string,
+  stdout: string,
+  fallback: string,
+): string {
+  const errText = stderr.trim() || stdout.trim();
+  return errText ? errText.slice(0, 300) : fallback;
 }
 
 /**
@@ -347,16 +390,39 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('tsc', 'skipped-missing', 'tsc binary not found');
+    } else if (res.timedOut) {
+      toolSummaries.push({
+        tool: 'tsc',
+        status: 'failed',
+        durationMs: res.durationMs,
+        findingsCount: 0,
+        message: 'tsc timed out',
+      });
     } else {
       const combined = `${res.stdout}\n${res.stderr}`;
       const normalized = normalizeTscOutput(safePath, combined);
-      rawFindings.push(...normalized);
-      toolSummaries.push({
-        tool: 'tsc',
-        status: 'ran',
-        durationMs: res.durationMs,
-        findingsCount: normalized.length,
-      });
+      const hasConfigCrash =
+        res.exitCode !== 0 &&
+        (normalized.length === 0 ||
+          /(?:^|\n)error TS5\d{3}:/.test(combined) ||
+          normalized.every((f) => f.file.toLowerCase().endsWith('tsconfig.json')));
+      if (hasConfigCrash) {
+        toolSummaries.push({
+          tool: 'tsc',
+          status: 'failed',
+          durationMs: res.durationMs,
+          findingsCount: 0,
+          message: extractFailureMessage(res.stderr, res.stdout, `tsc exited with code ${res.exitCode}`),
+        });
+      } else {
+        rawFindings.push(...normalized);
+        toolSummaries.push({
+          tool: 'tsc',
+          status: 'ran',
+          durationMs: res.durationMs,
+          findingsCount: normalized.length,
+        });
+      }
     }
   }
 
@@ -373,15 +439,38 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('knip', 'skipped-missing', 'knip binary not found');
-    } else {
-      const normalized = normalizeKnipOutput(safePath, res.stdout);
-      rawFindings.push(...normalized);
+    } else if (res.timedOut) {
       toolSummaries.push({
         tool: 'knip',
-        status: 'ran',
+        status: 'failed',
         durationMs: res.durationMs,
-        findingsCount: normalized.length,
+        findingsCount: 0,
+        message: 'knip timed out',
       });
+    } else {
+      const parsed = tryParseJson(res.stdout, 'object');
+      if ((res.exitCode !== 0 && res.exitCode !== 1) || !parsed.ok) {
+        toolSummaries.push({
+          tool: 'knip',
+          status: 'failed',
+          durationMs: res.durationMs,
+          findingsCount: 0,
+          message: extractFailureMessage(
+            res.stderr,
+            res.stdout,
+            parsed.ok ? `knip exited with code ${res.exitCode}` : `knip JSON error: ${parsed.error}`,
+          ),
+        });
+      } else {
+        const normalized = normalizeKnipOutput(safePath, res.stdout);
+        rawFindings.push(...normalized);
+        toolSummaries.push({
+          tool: 'knip',
+          status: 'ran',
+          durationMs: res.durationMs,
+          findingsCount: normalized.length,
+        });
+      }
     }
   }
 
@@ -398,15 +487,38 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('depcheck', 'skipped-missing', 'depcheck binary not found');
-    } else {
-      const normalized = normalizeDepcheckOutput(safePath, res.stdout);
-      rawFindings.push(...normalized);
+    } else if (res.timedOut) {
       toolSummaries.push({
         tool: 'depcheck',
-        status: 'ran',
+        status: 'failed',
         durationMs: res.durationMs,
-        findingsCount: normalized.length,
+        findingsCount: 0,
+        message: 'depcheck timed out',
       });
+    } else {
+      const parsed = tryParseJson(res.stdout, 'object');
+      if (!parsed.ok) {
+        toolSummaries.push({
+          tool: 'depcheck',
+          status: 'failed',
+          durationMs: res.durationMs,
+          findingsCount: 0,
+          message: extractFailureMessage(
+            res.stderr,
+            res.stdout,
+            `depcheck failed (exit ${res.exitCode}): ${parsed.error}`,
+          ),
+        });
+      } else {
+        const normalized = normalizeDepcheckOutput(safePath, res.stdout);
+        rawFindings.push(...normalized);
+        toolSummaries.push({
+          tool: 'depcheck',
+          status: 'ran',
+          durationMs: res.durationMs,
+          findingsCount: normalized.length,
+        });
+      }
     }
   }
 
@@ -423,15 +535,38 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('madge', 'skipped-missing', 'madge binary not found');
-    } else {
-      const normalized = normalizeMadgeOutput(safePath, res.stdout);
-      rawFindings.push(...normalized);
+    } else if (res.timedOut) {
       toolSummaries.push({
         tool: 'madge',
-        status: 'ran',
+        status: 'failed',
         durationMs: res.durationMs,
-        findingsCount: normalized.length,
+        findingsCount: 0,
+        message: 'madge timed out',
       });
+    } else {
+      const parsed = tryParseJson(res.stdout, 'array');
+      if ((res.exitCode !== 0 && res.exitCode !== 1) || !parsed.ok) {
+        toolSummaries.push({
+          tool: 'madge',
+          status: 'failed',
+          durationMs: res.durationMs,
+          findingsCount: 0,
+          message: extractFailureMessage(
+            res.stderr,
+            res.stdout,
+            parsed.ok ? `madge exited with code ${res.exitCode}` : `madge JSON error: ${parsed.error}`,
+          ),
+        });
+      } else {
+        const normalized = normalizeMadgeOutput(safePath, res.stdout);
+        rawFindings.push(...normalized);
+        toolSummaries.push({
+          tool: 'madge',
+          status: 'ran',
+          durationMs: res.durationMs,
+          findingsCount: normalized.length,
+        });
+      }
     }
   }
 
@@ -462,16 +597,45 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
         binOpts,
       );
       const res = execCommand(inv.command, inv.args, { cwd: safePath });
-      const reportFile = path.join(tmpOut, 'jscpd-report.json');
-      const reportRaw = fs.existsSync(reportFile) ? fs.readFileSync(reportFile, 'utf8') : '';
-      const normalized = normalizeJscpdOutput(safePath, reportRaw);
-      rawFindings.push(...normalized);
-      toolSummaries.push({
-        tool: 'jscpd',
-        status: 'ran',
-        durationMs: res.durationMs,
-        findingsCount: normalized.length,
-      });
+      if (res.missingBinary) {
+        recordSkipped('jscpd', 'skipped-missing', 'jscpd binary not found');
+      } else if (res.timedOut) {
+        toolSummaries.push({
+          tool: 'jscpd',
+          status: 'failed',
+          durationMs: res.durationMs,
+          findingsCount: 0,
+          message: 'jscpd timed out',
+        });
+      } else {
+        const reportFile = path.join(tmpOut, 'jscpd-report.json');
+        const reportRaw = fs.existsSync(reportFile) ? fs.readFileSync(reportFile, 'utf8') : '';
+        const parsed = tryParseJson(reportRaw, 'object');
+        if ((res.exitCode !== 0 && res.exitCode !== 1) || !parsed.ok) {
+          toolSummaries.push({
+            tool: 'jscpd',
+            status: 'failed',
+            durationMs: res.durationMs,
+            findingsCount: 0,
+            message: extractFailureMessage(
+              res.stderr,
+              res.stdout,
+              parsed.ok
+                ? `jscpd exited with code ${res.exitCode}`
+                : `jscpd report error: ${parsed.error}`,
+            ),
+          });
+        } else {
+          const normalized = normalizeJscpdOutput(safePath, reportRaw);
+          rawFindings.push(...normalized);
+          toolSummaries.push({
+            tool: 'jscpd',
+            status: 'ran',
+            durationMs: res.durationMs,
+            findingsCount: normalized.length,
+          });
+        }
+      }
     } finally {
       fs.rmSync(tmpOut, { recursive: true, force: true });
     }
@@ -481,17 +645,45 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
   if (stack.languages.includes('python') && config.tools.ruff) {
     if (isToolAvailableInStack(stack, 'ruff')) {
       emit(options.onProgress, 'scan', 'Running Ruff on Python files', 86, 'ruff');
-      const res = execCommand('ruff', ['check', '--output-format', 'json', '.'], {
+      const ruffBin = resolveToolBinary(safePath, 'ruff', binOpts);
+      const res = execCommand(ruffBin, ['check', '--output-format', 'json', '.'], {
         cwd: safePath,
       });
-      const normalized = normalizeRuffOutput(safePath, res.stdout);
-      rawFindings.push(...normalized);
-      toolSummaries.push({
-        tool: 'ruff',
-        status: 'ran',
-        durationMs: res.durationMs,
-        findingsCount: normalized.length,
-      });
+      if (res.missingBinary) {
+        recordSkipped('ruff', 'skipped-missing', 'ruff binary not found');
+      } else if (res.timedOut) {
+        toolSummaries.push({
+          tool: 'ruff',
+          status: 'failed',
+          durationMs: res.durationMs,
+          findingsCount: 0,
+          message: 'ruff timed out',
+        });
+      } else {
+        const parsed = tryParseJson(res.stdout, 'array');
+        if ((res.exitCode !== 0 && res.exitCode !== 1) || !parsed.ok) {
+          toolSummaries.push({
+            tool: 'ruff',
+            status: 'failed',
+            durationMs: res.durationMs,
+            findingsCount: 0,
+            message: extractFailureMessage(
+              res.stderr,
+              res.stdout,
+              parsed.ok ? `ruff exited with code ${res.exitCode}` : `ruff JSON error: ${parsed.error}`,
+            ),
+          });
+        } else {
+          const normalized = normalizeRuffOutput(safePath, res.stdout);
+          rawFindings.push(...normalized);
+          toolSummaries.push({
+            tool: 'ruff',
+            status: 'ran',
+            durationMs: res.durationMs,
+            findingsCount: normalized.length,
+          });
+        }
+      }
     } else {
       recordSkipped('ruff', 'skipped-missing', 'ruff not installed');
     }
@@ -500,28 +692,71 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
   // 9. Go tools
   if (stack.languages.includes('go')) {
     if (config.tools.gofmt && isToolAvailableInStack(stack, 'gofmt')) {
-      const res = execCommand('gofmt', ['-l', '.'], { cwd: safePath });
-      const normalized = normalizeGofmtOutput(safePath, res.stdout);
-      rawFindings.push(...normalized);
-      toolSummaries.push({
-        tool: 'gofmt',
-        status: 'ran',
-        durationMs: res.durationMs,
-        findingsCount: normalized.length,
-      });
+      const gofmtBin = resolveToolBinary(safePath, 'gofmt', binOpts);
+      const res = execCommand(gofmtBin, ['-l', '.'], { cwd: safePath });
+      if (res.missingBinary) {
+        recordSkipped('gofmt', 'skipped-missing', 'gofmt binary not found');
+      } else if (res.timedOut || res.exitCode !== 0) {
+        toolSummaries.push({
+          tool: 'gofmt',
+          status: 'failed',
+          durationMs: res.durationMs,
+          findingsCount: 0,
+          message: extractFailureMessage(res.stderr, res.stdout, `gofmt exited with code ${res.exitCode}`),
+        });
+      } else {
+        const normalized = normalizeGofmtOutput(safePath, res.stdout);
+        rawFindings.push(...normalized);
+        toolSummaries.push({
+          tool: 'gofmt',
+          status: 'ran',
+          durationMs: res.durationMs,
+          findingsCount: normalized.length,
+        });
+      }
     }
     if (config.tools['golangci-lint'] && isToolAvailableInStack(stack, 'golangci-lint')) {
-      const res = execCommand('golangci-lint', ['run', '--out-format', 'json'], {
+      const golangciBin = resolveToolBinary(safePath, 'golangci-lint', binOpts);
+      const res = execCommand(golangciBin, ['run', '--out-format', 'json'], {
         cwd: safePath,
       });
-      const normalized = normalizeGolangciOutput(safePath, res.stdout);
-      rawFindings.push(...normalized);
-      toolSummaries.push({
-        tool: 'golangci-lint',
-        status: 'ran',
-        durationMs: res.durationMs,
-        findingsCount: normalized.length,
-      });
+      if (res.missingBinary) {
+        recordSkipped('golangci-lint', 'skipped-missing', 'golangci-lint binary not found');
+      } else if (res.timedOut) {
+        toolSummaries.push({
+          tool: 'golangci-lint',
+          status: 'failed',
+          durationMs: res.durationMs,
+          findingsCount: 0,
+          message: 'golangci-lint timed out',
+        });
+      } else {
+        const parsed = tryParseJson(res.stdout, 'object');
+        if ((res.exitCode !== 0 && res.exitCode !== 1) || !parsed.ok) {
+          toolSummaries.push({
+            tool: 'golangci-lint',
+            status: 'failed',
+            durationMs: res.durationMs,
+            findingsCount: 0,
+            message: extractFailureMessage(
+              res.stderr,
+              res.stdout,
+              parsed.ok
+                ? `golangci-lint exited with code ${res.exitCode}`
+                : `golangci-lint JSON error: ${parsed.error}`,
+            ),
+          });
+        } else {
+          const normalized = normalizeGolangciOutput(safePath, res.stdout);
+          rawFindings.push(...normalized);
+          toolSummaries.push({
+            tool: 'golangci-lint',
+            status: 'ran',
+            durationMs: res.durationMs,
+            findingsCount: normalized.length,
+          });
+        }
+      }
     }
   }
 
@@ -534,7 +769,7 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     baseline,
   });
 
-  const health = calculateHealthScore(findings);
+  const health = calculateHealthScore(findings, toolSummaries);
   const scannedAt = new Date().toISOString();
 
   emit(options.onProgress, 'report', 'Generating CLEANUP_REPORT.md', 96);
@@ -551,7 +786,12 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
   };
 
   const reportMarkdown = generateCleanupReport(partialResult);
-  emit(options.onProgress, 'done', `Scan complete (health score ${health.score}/100)`, 100);
+  emit(
+    options.onProgress,
+    'done',
+    `Scan complete (health score ${health.score}/100${health.incomplete ? ', incomplete' : ''})`,
+    100,
+  );
 
   return {
     ...partialResult,

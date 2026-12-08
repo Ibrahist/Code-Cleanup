@@ -12,7 +12,13 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
-export function HealthScorePill({ score }: { score: number }) {
+export function HealthScorePill({
+  score,
+  incomplete = false,
+}: {
+  score: number;
+  incomplete?: boolean;
+}) {
   const colorClass =
     score >= 85
       ? 'text-emerald-600 dark:text-emerald-400'
@@ -21,7 +27,16 @@ export function HealthScorePill({ score }: { score: number }) {
         : 'text-rose-600 dark:text-rose-400';
 
   return (
-    <span className={cn('font-mono text-lg font-bold tabular-nums', colorClass)}>{score}/100</span>
+    <span className="inline-flex items-center gap-1.5">
+      <span className={cn('font-mono text-lg font-bold tabular-nums', colorClass)}>
+        {score}/100
+      </span>
+      {incomplete && (
+        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+          incomplete
+        </span>
+      )}
+    </span>
   );
 }
 

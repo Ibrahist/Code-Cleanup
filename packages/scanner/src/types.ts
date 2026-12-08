@@ -115,6 +115,8 @@ export interface ToolExecutionSummary {
 
 export interface HealthBreakdown {
   score: number;
+  incomplete?: boolean;
+  failedTools?: ToolName[];
   lintErrors: number;
   lintWarnings: number;
   formattingIssues: number;

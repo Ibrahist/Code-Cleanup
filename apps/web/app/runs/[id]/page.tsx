@@ -24,6 +24,7 @@ interface RunDetailsResponse {
     status: string;
     branch: string | null;
     healthScore: number;
+    healthBreakdown?: { incomplete?: boolean; failedTools?: string[] } | null;
     baseline: BaselineResult | null;
     final: BaselineResult | null;
     toolSummaries: ToolExecutionSummary[];
@@ -110,6 +111,7 @@ export default function RunDetailPage() {
 
   const { run, project, findings } = runQuery.data;
   const missingTools = run.toolSummaries.filter((t) => t.status === 'skipped-missing');
+  const failedTools = run.toolSummaries.filter((t) => t.status === 'failed');
 
   return (
     <div className="space-y-6">
@@ -139,7 +141,10 @@ export default function RunDetailPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
           <div className="flex items-center justify-between sm:block sm:text-right">
             <div className="text-xs text-muted-foreground">Health Score</div>
-            <HealthScorePill score={run.healthScore} />
+            <HealthScorePill
+              score={run.healthScore}
+              incomplete={Boolean(run.healthBreakdown?.incomplete || failedTools.length > 0)}
+            />
           </div>
           <Button
             type="button"
@@ -172,6 +177,19 @@ export default function RunDetailPage() {
           className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
         >
           {applyError}
+        </div>
+      )}
+
+      {failedTools.length > 0 && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+        >
+          <FiAlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div>
+            <strong>Health score incomplete — failed tool(s):</strong>{' '}
+            {failedTools.map((t) => `${t.tool}${t.message ? ` (${t.message})` : ''}`).join('; ')}
+          </div>
         </div>
       )}
 

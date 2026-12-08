@@ -8,6 +8,7 @@ import type {
   Finding,
   HealthBreakdown,
   ScanResult,
+  ToolExecutionSummary,
 } from './types.js';
 
 const SAFE_ESLINT_RULES = new Set<string>([
@@ -289,7 +290,10 @@ export function triage(findings: Finding[], options: TriageOptions): Finding[] {
 /**
  * Compute an overall 0-100 project health score from triaged findings.
  */
-export function calculateHealthScore(findings: Finding[]): HealthBreakdown {
+export function calculateHealthScore(
+  findings: Finding[],
+  toolSummaries: ToolExecutionSummary[] = [],
+): HealthBreakdown {
   let lintErrors = 0;
   let lintWarnings = 0;
   let formattingIssues = 0;
@@ -331,9 +335,13 @@ export function calculateHealthScore(findings: Finding[]): HealthBreakdown {
     circularDeps * 4;
 
   const score = Math.max(0, Math.min(100, Math.round(100 - penalty)));
+  const failedTools = toolSummaries.filter((t) => t.status === 'failed').map((t) => t.tool);
+  const incomplete = failedTools.length > 0;
 
   return {
     score,
+    incomplete,
+    failedTools,
     lintErrors,
     lintWarnings,
     formattingIssues,
@@ -374,7 +382,11 @@ export function generateCleanupReport(scan: Omit<ScanResult, 'reportMarkdown'>):
     `- **Scanned At:** ${scan.scannedAt}`,
     `- **Languages:** ${scan.stack.languages.join(', ') || 'none detected'}`,
     `- **Package Manager:** ${scan.stack.packageManager}`,
-    `- **Health Score:** **${scan.health.score}/100**`,
+    `- **Health Score:** **${scan.health.score}/100**${
+      scan.health.incomplete
+        ? ` _(incomplete — failed tools: ${(scan.health.failedTools ?? []).join(', ')})_`
+        : ''
+    }`,
     `- **Git Clean Tree:** ${scan.cleanTree.isGitRepo ? (scan.cleanTree.isClean ? 'Yes' : `Dirty (${scan.cleanTree.dirtyFiles.length} files)`) : 'Not a git repo'}`,
     '',
     '## Baseline Verification',
