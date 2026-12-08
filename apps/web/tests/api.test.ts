@@ -504,4 +504,93 @@ describe('API route handlers', () => {
     const body = (await res.json()) as { error?: string };
     expect(body.error).toBeTruthy();
   });
+
+  it('marks orphaned, missing-worker, and crashed-worker runs as failed', async () => {
+    const repoDir = path.join(process.env.ALLOWED_SCAN_ROOT!, 'queue-fail-repo');
+    fs.mkdirSync(repoDir, { recursive: true });
+    const projRes = await postProject(
+      new Request('http://localhost/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'queue-fail', path: repoDir }),
+      }),
+    );
+    const { project } = (await projRes.json()) as { project: { id: string } };
+    const db = getDb();
+    const { eq } = await import('drizzle-orm');
+
+    // 1. Simulate leftover queued & running runs from before a server restart
+    const orphanedQueued = 'run-orphan-queued';
+    const orphanedRunning = 'run-orphan-running';
+    for (const [rid, st] of [
+      [orphanedQueued, 'queued'],
+      [orphanedRunning, 'running'],
+    ] as const) {
+      db.insert(runsTable)
+        .values({
+          id: rid,
+          projectId: project.id,
+          status: st,
+          healthScore: 100,
+          startedAt: new Date().toISOString(),
+        })
+        .run();
+    }
+
+    const queueMod = await import('../lib/queue');
+    expect(typeof queueMod.recoverOrphanedRuns).toBe('function');
+    const recovered = queueMod.recoverOrphanedRuns();
+    expect(recovered).toBeGreaterThanOrEqual(2);
+    expect(db.select().from(runsTable).where(eq(runsTable.id, orphanedQueued)).get()?.status).toBe(
+      'failed',
+    );
+    expect(db.select().from(runsTable).where(eq(runsTable.id, orphanedRunning)).get()?.status).toBe(
+      'failed',
+    );
+
+    // 2. Simulate missing worker entrypoint -> run must be marked failed immediately
+    const missingRunId = 'run-missing-worker';
+    db.insert(runsTable)
+      .values({
+        id: missingRunId,
+        projectId: project.id,
+        status: 'queued',
+        healthScore: 100,
+        startedAt: new Date().toISOString(),
+      })
+      .run();
+    const missingQueue = new queueMod.ScanQueue(() => {
+      throw new Error('Compiled scan worker not found');
+    });
+    missingQueue.enqueue({ runId: missingRunId, dryRun: true, skipBaseline: true });
+    const missingRow = db.select().from(runsTable).where(eq(runsTable.id, missingRunId)).get();
+    expect(missingRow?.status).toBe('failed');
+    expect(missingRow?.error).toContain('Compiled scan worker not found');
+
+    // 3. Simulate crashing worker process (exits 1 without updating DB) -> run must be marked failed
+    const crashScript = path.join(tmpRoot, 'crash-worker.cjs');
+    fs.writeFileSync(crashScript, 'console.error("boom crash"); process.exit(1);\n', 'utf8');
+    const crashRunId = 'run-crashed-worker';
+    db.insert(runsTable)
+      .values({
+        id: crashRunId,
+        projectId: project.id,
+        status: 'running',
+        healthScore: 100,
+        startedAt: new Date().toISOString(),
+      })
+      .run();
+    const crashQueue = new queueMod.ScanQueue(() => crashScript);
+    crashQueue.enqueue({ runId: crashRunId, dryRun: true, skipBaseline: true });
+
+    // Wait briefly for the tiny crash script to exit
+    for (let i = 0; i < 40; i++) {
+      const row = db.select().from(runsTable).where(eq(runsTable.id, crashRunId)).get();
+      if (row?.status === 'failed') break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const crashRow = db.select().from(runsTable).where(eq(runsTable.id, crashRunId)).get();
+    expect(crashRow?.status).toBe('failed');
+    expect(crashRow?.error).toMatch(/boom crash|exited/i);
+  });
 });
