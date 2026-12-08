@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execCommand } from './exec.js';
 import type { CleanupConfig, ToolToggles } from './types.js';
 
 export const DEFAULT_PROTECTED_PATHS: readonly string[] = [
@@ -98,7 +99,7 @@ export function resolveSafeProjectPath(projectPath: string, allowedRoot?: string
 }
 
 /**
- * Parse .gitignore patterns (simple line-based prefixes/globs) for path filtering.
+ * Parse .gitignore patterns (including negations) for non-git fallback filtering.
  */
 export function loadGitignorePatterns(projectRoot: string): string[] {
   const gitignorePath = path.join(projectRoot, '.gitignore');
@@ -108,20 +109,125 @@ export function loadGitignorePatterns(projectRoot: string): string[] {
     return content
       .split(/\r?\n/)
       .map((line) => line.trim())
-      .filter((line) => line.length > 0 && !line.startsWith('#') && !line.startsWith('!'))
-      .map((line) => line.replace(/^\/+/, '').replace(/\/+$/, ''));
+      .filter((line) => line.length > 0 && !line.startsWith('#'))
+      .map((line) => {
+        if (line.startsWith('!')) {
+          return `!${line.slice(1).replace(/^\/+/, '').replace(/\/+$/, '')}`;
+        }
+        return line.replace(/^\/+/, '').replace(/\/+$/, '');
+      });
   } catch {
     return [];
   }
 }
 
+function globToRegExp(pattern: string): RegExp {
+  let re = '';
+  let i = 0;
+  while (i < pattern.length) {
+    const ch = pattern[i]!;
+    if (ch === '*' && pattern[i + 1] === '*') {
+      if (pattern[i + 2] === '/') {
+        re += '(?:.*/)?';
+        i += 3;
+      } else {
+        re += '.*';
+        i += 2;
+      }
+    } else if (ch === '*') {
+      re += '[^/]*';
+      i++;
+    } else if (ch === '?') {
+      re += '[^/]';
+      i++;
+    } else {
+      re += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      i++;
+    }
+  }
+  return new RegExp(`^${re}$`);
+}
+
+function matchesSinglePattern(normPath: string, rawPattern: string): boolean {
+  const trimmed = rawPattern.trim().replace(/\/+$/, '');
+  if (!trimmed) return false;
+  const anchored = trimmed.startsWith('/');
+  const clean = anchored ? trimmed.replace(/^\/+/, '') : trimmed;
+  if (!clean) return false;
+
+  const hasGlob = /[*?]/.test(clean);
+  const hasSlash = clean.includes('/');
+  const parts = normPath.split('/');
+
+  if (!hasGlob) {
+    if (anchored || hasSlash) {
+      return normPath === clean || normPath.startsWith(`${clean}/`);
+    }
+    return parts.includes(clean);
+  }
+
+  const re = globToRegExp(clean);
+  if (anchored || hasSlash) {
+    return re.test(normPath) || re.test(normPath.split('/').slice(0, -1).join('/'));
+  }
+  // Unanchored glob without slash matches any path segment (including filename) or full path
+  return parts.some((part) => re.test(part)) || re.test(normPath);
+}
+
+function matchesPatternList(normPath: string, patterns: string[]): boolean {
+  let matched = false;
+  for (const raw of patterns) {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (trimmed.startsWith('!')) {
+      if (matchesSinglePattern(normPath, trimmed.slice(1))) {
+        matched = false;
+      }
+    } else if (matchesSinglePattern(normPath, trimmed)) {
+      matched = true;
+    }
+  }
+  return matched;
+}
+
+/**
+ * Use `git check-ignore --no-index --stdin -z` to determine which relative paths are ignored by git
+ * (including nested .gitignore files and negations). Returns null if projectRoot is not a git repo.
+ */
+export function getGitIgnoredFiles(
+  projectRoot: string,
+  relativeFiles: string[],
+): Set<string> | null {
+  if (relativeFiles.length === 0) return new Set<string>();
+  const normalized = relativeFiles.map((f) => f.replace(/\\/g, '/').replace(/^\.\//, ''));
+  const res = execCommand('git', ['check-ignore', '--no-index', '--stdin', '-z'], {
+    cwd: projectRoot,
+    input: `${normalized.join('\0')}\0`,
+    timeoutMs: 10_000,
+  });
+  // git check-ignore exits 0 if at least one path is ignored, 1 if none are ignored, 128 if not a git repo
+  if (res.missingBinary || (res.exitCode !== 0 && res.exitCode !== 1)) {
+    return null;
+  }
+  const ignored = new Set<string>();
+  for (const entry of res.stdout.split('\0')) {
+    const clean = entry.replace(/\\/g, '/').replace(/^\.\//, '');
+    if (clean) ignored.add(clean);
+  }
+  return ignored;
+}
+
 /**
  * Check if a relative file path is generated, vendored, lockfile, or ignored.
+ * When `projectRoot` is provided inside a git repository, delegates `.gitignore` evaluation
+ * to `git check-ignore` (supporting globs, negations, and nested `.gitignore` files).
  */
 export function isProtectedFile(
   relativeFile: string,
   ignorePaths: string[] = [],
   gitignorePatterns: string[] = [],
+  projectRoot?: string,
+  precomputedGitIgnored?: Set<string> | null,
 ): boolean {
   const norm = relativeFile.replace(/\\/g, '/').replace(/^\.\//, '');
   if (!norm) return false;
@@ -141,14 +247,28 @@ export function isProtectedFile(
     return true;
   }
 
-  const allDirs = new Set([...DEFAULT_PROTECTED_PATHS, ...ignorePaths, ...gitignorePatterns]);
-  for (const part of parts) {
-    if (allDirs.has(part)) return true;
+  if (matchesPatternList(norm, [...DEFAULT_PROTECTED_PATHS, ...ignorePaths])) {
+    return true;
   }
-  for (const pattern of allDirs) {
-    const clean = pattern.replace(/\*+/g, '').replace(/\/+$/, '');
-    if (!clean) continue;
-    if (norm === clean || norm.startsWith(`${clean}/`)) return true;
+
+  if (precomputedGitIgnored !== undefined && precomputedGitIgnored !== null) {
+    if (precomputedGitIgnored.has(norm)) return true;
+    // Also check any explicitly passed gitignorePatterns if provided
+    if (gitignorePatterns.length > 0 && matchesPatternList(norm, gitignorePatterns)) return true;
+    return false;
+  }
+
+  if (projectRoot) {
+    const gitIgnored = getGitIgnoredFiles(projectRoot, [norm]);
+    if (gitIgnored !== null) {
+      if (gitIgnored.has(norm)) return true;
+      if (gitignorePatterns.length > 0 && matchesPatternList(norm, gitignorePatterns)) return true;
+      return false;
+    }
+  }
+
+  if (gitignorePatterns.length > 0 && matchesPatternList(norm, gitignorePatterns)) {
+    return true;
   }
 
   return false;

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { checkCleanTree } from './check-clean-tree.js';
 import {
+  getGitIgnoredFiles,
   isProtectedFile,
   loadCleanupConfig,
   loadGitignorePatterns,
@@ -367,10 +368,22 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
         message: res.stderr.trim().slice(0, 300) || 'Prettier failed',
       });
     } else {
-      const files = res.stdout
+      const rawFiles = res.stdout
         .split(/\r?\n/)
         .map((f) => f.trim())
-        .filter((f) => f.length > 0 && !isProtectedFile(f, config.ignorePaths, gitignorePatterns));
+        .filter((f) => f.length > 0);
+      const prettierGitIgnored = getGitIgnoredFiles(safePath, rawFiles);
+      const prettierFallbackPatterns = prettierGitIgnored === null ? gitignorePatterns : [];
+      const files = rawFiles.filter(
+        (f) =>
+          !isProtectedFile(
+            f,
+            config.ignorePaths,
+            prettierFallbackPatterns,
+            safePath,
+            prettierGitIgnored,
+          ),
+      );
       const diffMap = new Map<string, string>();
       for (const file of files.slice(0, 50)) {
         const abs = path.resolve(safePath, file);

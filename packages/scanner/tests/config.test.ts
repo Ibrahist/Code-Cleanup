@@ -8,6 +8,7 @@ import {
   loadGitignorePatterns,
   resolveSafeProjectPath,
 } from '../src/config.js';
+import { execCommand } from '../src/exec.js';
 
 const tempDirs: string[] = [];
 
@@ -74,5 +75,28 @@ describe('config and path safety', () => {
 
     const patterns = loadGitignorePatterns(dir);
     expect(patterns).toEqual(['.cache', 'custom-out']);
+  });
+
+  it('matches .gitignore glob patterns and uses git check-ignore for negations and nested ignores', () => {
+    // Pure pattern-list glob matching (without git repo)
+    expect(isProtectedFile('app.log', [], ['*.log'])).toBe(true);
+    expect(isProtectedFile('logs/debug.log', [], ['*.log'])).toBe(true);
+    expect(isProtectedFile('secret-key.js', [], ['secret-*'])).toBe(true);
+    expect(isProtectedFile('src/secret-token.ts', [], ['secret-*'])).toBe(true);
+    expect(isProtectedFile('important.log', [], ['*.log', '!important.log'])).toBe(false);
+
+    // Real git repository with root + nested .gitignore and negation
+    const dir = makeTempDir();
+    execCommand('git', ['init', '-b', 'main'], { cwd: dir });
+    fs.writeFileSync(path.join(dir, '.gitignore'), '*.log\n!important.log\nsecret-*\n', 'utf8');
+    fs.mkdirSync(path.join(dir, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'sub', '.gitignore'), '*.tmp\n', 'utf8');
+
+    expect(isProtectedFile('app.log', [], [], dir)).toBe(true);
+    expect(isProtectedFile('nested/app.log', [], [], dir)).toBe(true);
+    expect(isProtectedFile('secret-key.js', [], [], dir)).toBe(true);
+    expect(isProtectedFile('sub/cache.tmp', [], [], dir)).toBe(true);
+    expect(isProtectedFile('other/cache.tmp', [], [], dir)).toBe(false);
+    expect(isProtectedFile('important.log', [], [], dir)).toBe(false);
   });
 });

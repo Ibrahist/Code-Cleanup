@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkCleanTree, ensureCleanupBranch } from './check-clean-tree.js';
 import {
+  getGitIgnoredFiles,
   isProtectedFile,
   loadCleanupConfig,
   loadGitignorePatterns,
@@ -529,6 +530,11 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
 
   const approvedSet = new Set(options.approvedIds);
   const selected = options.findings.filter((f) => approvedSet.has(f.id));
+  const selectedGitIgnored = getGitIgnoredFiles(
+    safePath,
+    Array.from(new Set(selected.map((f) => f.file))),
+  );
+  const fallbackPatterns = selectedGitIgnored === null ? gitignorePatterns : [];
   const eligible: Finding[] = [];
   const skippedIds: string[] = [];
 
@@ -536,7 +542,7 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
     if (
       f.bucket === 'REPORT_ONLY' ||
       !f.autoFixable ||
-      isProtectedFile(f.file, config.ignorePaths, gitignorePatterns)
+      isProtectedFile(f.file, config.ignorePaths, fallbackPatterns, safePath, selectedGitIgnored)
     ) {
       skippedIds.push(f.id);
       continue;
@@ -644,8 +650,18 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
       continue;
     }
 
-    const modified = getModifiedFilesFromGit(safePath).filter(
-      (file) => !isProtectedFile(file, config.ignorePaths, gitignorePatterns),
+    const rawModified = getModifiedFilesFromGit(safePath);
+    const modifiedGitIgnored = getGitIgnoredFiles(safePath, rawModified);
+    const modifiedFallbackPatterns = modifiedGitIgnored === null ? gitignorePatterns : [];
+    const modified = rawModified.filter(
+      (file) =>
+        !isProtectedFile(
+          file,
+          config.ignorePaths,
+          modifiedFallbackPatterns,
+          safePath,
+          modifiedGitIgnored,
+        ),
     );
 
     if (modified.length === 0) {

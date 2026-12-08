@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isProtectedFile, loadGitignorePatterns } from './config.js';
+import { getGitIgnoredFiles, isProtectedFile, loadGitignorePatterns } from './config.js';
 import type {
   BaselineResult,
   Bucket,
@@ -143,13 +143,25 @@ export interface TriageOptions {
  * Classify normalized findings into SAFE, REVIEW, and REPORT_ONLY buckets.
  */
 export function triage(findings: Finding[], options: TriageOptions): Finding[] {
-  const gitignorePatterns = loadGitignorePatterns(options.projectPath);
+  const gitIgnored = getGitIgnoredFiles(
+    options.projectPath,
+    Array.from(new Set(findings.map((f) => f.file))),
+  );
+  const gitignorePatterns = gitIgnored === null ? loadGitignorePatterns(options.projectPath) : [];
   const needsDynamicCheck = findings.some((f) => f.tool === 'knip' || f.tool === 'depcheck');
   const corpus = needsDynamicCheck ? collectSourceText(options.projectPath) : '';
   const baselineBroken = !options.baseline.ranTests || !options.baseline.testsPassed;
 
   return findings.map((finding) => {
-    if (isProtectedFile(finding.file, options.config.ignorePaths, gitignorePatterns)) {
+    if (
+      isProtectedFile(
+        finding.file,
+        options.config.ignorePaths,
+        gitignorePatterns,
+        options.projectPath,
+        gitIgnored,
+      )
+    ) {
       return {
         ...finding,
         bucket: 'REPORT_ONLY' as Bucket,
