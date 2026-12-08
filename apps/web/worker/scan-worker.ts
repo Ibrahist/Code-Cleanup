@@ -7,6 +7,7 @@ import {
 } from '@code-cleanup/scanner';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../lib/db.js';
+import { buildDockerSandboxArgs } from '../lib/docker-sandbox.js';
 import { getEnv } from '../lib/env.js';
 import { logJson } from '../lib/logger.js';
 import { findings, projects, runs, settings } from '../lib/schema.js';
@@ -27,30 +28,15 @@ function runDockerSandboxScan(
   image: string,
   dryRun: boolean,
   skipBaseline: boolean,
+  configOverrides?: Record<string, unknown>,
 ): ScanResult {
-  const args = [
-    'run',
-    '--rm',
-    '--network',
-    'none',
-    '--memory',
-    '1g',
-    '--cpus',
-    '1',
-    '--read-only',
-    '--tmpfs',
-    '/tmp:rw,noexec,nosuid,size=256m',
-    '-v',
-    `${projectPath}:/workspace:ro`,
+  const args = buildDockerSandboxArgs({
+    projectPath,
     image,
-    'node',
-    '/app/skill/code-cleanup/scripts/run-scan.mjs',
-    '--project',
-    '/workspace',
-    '--json',
-    ...(dryRun ? ['--dry-run'] : []),
-    ...(skipBaseline ? ['--skip-baseline'] : []),
-  ];
+    dryRun,
+    skipBaseline,
+    configOverrides,
+  });
 
   const res = spawnSync('docker', args, {
     encoding: 'utf8',
@@ -128,7 +114,13 @@ async function main(): Promise<void> {
         progress: 10,
         timestamp: new Date().toISOString(),
       });
-      result = runDockerSandboxScan(safeProjectPath, env.SCAN_SANDBOX_IMAGE, dryRun, skipBaseline);
+      result = runDockerSandboxScan(
+        safeProjectPath,
+        env.SCAN_SANDBOX_IMAGE,
+        dryRun,
+        skipBaseline,
+        configOverrides,
+      );
       appendRunLog(runId, logs, {
         stage: 'done',
         message: `Sandbox scan finished (health score ${result.health.score}/100)`,

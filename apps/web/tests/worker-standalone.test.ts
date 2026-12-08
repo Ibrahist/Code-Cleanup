@@ -129,4 +129,65 @@ describe('standalone scan worker (Docker runner simulation)', () => {
   },
     30_000,
   );
+
+  it('forwards saved settings as --config-json in Docker sandbox mode and applies them in run-scan.mjs', async () => {
+    const sandboxMod = await import('../lib/docker-sandbox');
+    const overrides = {
+      maxFilesPerCommit: 7,
+      maxDepth: 2,
+      tools: {
+        eslint: false,
+        prettier: true,
+        knip: false,
+        depcheck: false,
+        madge: false,
+        tsc: false,
+        jscpd: false,
+        ruff: false,
+        gofmt: false,
+        'golangci-lint': false,
+        'cargo-fmt': false,
+        'cargo-clippy': false,
+      },
+    };
+    const dockerArgs = sandboxMod.buildDockerSandboxArgs({
+      projectPath: '/projects/demo',
+      image: 'code-cleanup-sandbox:latest',
+      dryRun: true,
+      skipBaseline: true,
+      configOverrides: overrides,
+    });
+    const cfgIdx = dockerArgs.indexOf('--config-json');
+    expect(cfgIdx).toBeGreaterThan(-1);
+    expect(JSON.parse(dockerArgs[cfgIdx + 1]!)).toEqual(overrides);
+
+    // Run real skill/code-cleanup/scripts/run-scan.mjs with --config-json and verify configOverrides took effect
+    const tmpProject = fs.mkdtempSync(path.join(os.tmpdir(), 'sandbox-cfg-'));
+    tempDirs.push(tmpProject);
+    fs.writeFileSync(path.join(tmpProject, 'package.json'), JSON.stringify({ name: 'cfg-test' }), 'utf8');
+    fs.writeFileSync(path.join(tmpProject, 'index.js'), 'const a = 1;\n', 'utf8');
+
+    const runScanScript = path.join(REPO_ROOT, 'skill', 'code-cleanup', 'scripts', 'run-scan.mjs');
+    const res = spawnSync(
+      process.execPath,
+      [
+        runScanScript,
+        '--project',
+        tmpProject,
+        '--dry-run',
+        '--skip-baseline',
+        '--json',
+        '--config-json',
+        JSON.stringify(overrides),
+      ],
+      { cwd: REPO_ROOT, encoding: 'utf8', timeout: 20_000 },
+    );
+    expect(res.status).toBe(0);
+    const parsed = JSON.parse(res.stdout) as {
+      scan: { config: { maxFilesPerCommit: number; maxDepth: number; tools: { eslint: boolean } } };
+    };
+    expect(parsed.scan.config.maxFilesPerCommit).toBe(7);
+    expect(parsed.scan.config.maxDepth).toBe(2);
+    expect(parsed.scan.config.tools.eslint).toBe(false);
+  }, 30_000);
 });

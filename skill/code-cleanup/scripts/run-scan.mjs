@@ -26,6 +26,8 @@ function parseArgs(argv) {
   let json = false;
   let reportPath = null;
   let allowedRoot;
+  let configJson = null;
+  let configFile = null;
   let help = false;
 
   for (let i = 0; i < argv.length; i++) {
@@ -41,6 +43,8 @@ function parseArgs(argv) {
     else if (arg === '--allow-unverified') allowUnverified = true;
     else if (arg === '--json') json = true;
     else if (arg === '--report' && argv[i + 1]) reportPath = argv[++i];
+    else if (arg === '--config-json' && argv[i + 1]) configJson = argv[++i];
+    else if (arg === '--config-file' && argv[i + 1]) configFile = argv[++i];
   }
   return {
     project,
@@ -51,6 +55,8 @@ function parseArgs(argv) {
     json,
     reportPath,
     allowedRoot,
+    configJson,
+    configFile,
     help,
   };
 }
@@ -59,12 +65,19 @@ const args = parseArgs(process.argv.slice(2));
 
 if (args.help) {
   console.log(
-    'Usage: node run-scan.mjs [--project <path>] [--dry-run] [--apply-safe] [--skip-baseline] [--allow-unverified] [--json] [--report <file>] [--allowed-root <dir>]',
+    'Usage: node run-scan.mjs [--project <path>] [--dry-run] [--apply-safe] [--skip-baseline] [--allow-unverified] [--config-json <json>] [--config-file <path>] [--json] [--report <file>] [--allowed-root <dir>]',
   );
   console.log(
     'Run deterministic cleanup scan (and optionally apply SAFE fixes on a cleanup branch).',
   );
   process.exit(0);
+}
+
+let configOverrides;
+if (args.configFile) {
+  configOverrides = JSON.parse(fs.readFileSync(args.configFile, 'utf8'));
+} else if (args.configJson) {
+  configOverrides = JSON.parse(args.configJson);
 }
 
 const scanner = await loadScanner();
@@ -73,6 +86,7 @@ const scanResult = await scanner.runScan({
   allowedRoot: args.allowedRoot,
   dryRun: args.dryRun,
   runBaseline: !args.skipBaseline,
+  configOverrides,
   onProgress: args.json
     ? undefined
     : (ev) => {
@@ -91,6 +105,7 @@ if (args.applySafe && !args.dryRun) {
     findings: scanResult.findings,
     approvedIds: safeIds,
     baseline: args.skipBaseline ? undefined : scanResult.baseline,
+    configOverrides,
     allowUnverified: args.allowUnverified,
   });
 }
