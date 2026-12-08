@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/code-cleanup/code-cleanup"
+    "url": "https://github.com/Ibrahist/Code-Cleanup"
   },
   "engines": {
     "node": ">=22.0.0"

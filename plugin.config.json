@@ -5,10 +5,10 @@
   "description": "Audit and safely clean up messy code, lint errors, formatting, dead code, duplication, and complexity using deterministic tools without changing behavior.",
   "author": {
     "name": "Code Cleanup Maintainers",
-    "url": "https://github.com/code-cleanup/code-cleanup"
+    "url": "https://github.com/Ibrahist/Code-Cleanup"
   },
   "license": "MIT",
-  "repository": "https://github.com/code-cleanup/code-cleanup",
+  "repository": "https://github.com/Ibrahist/Code-Cleanup",
   "keywords": [
     "code-cleanup",
     "refactoring",

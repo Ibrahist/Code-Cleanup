@@ -20,18 +20,40 @@ fi
 echo "Deploying image: $NEW_IMAGE"
 mkdir -p "$BACKUP_DIR"
 
-# 1. Back up SQLite database inside named volume if available
+# 1. Back up WAL-mode SQLite database using better-sqlite3's online backup API (or sqlite3 .backup)
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 if docker compose -f "$COMPOSE_FILE" ps -q web >/dev/null 2>&1 && [[ -n "$(docker compose -f "$COMPOSE_FILE" ps -q web)" ]]; then
   echo "Backing up database to $BACKUP_DIR/code-cleanup-$TIMESTAMP.db"
-  docker compose -f "$COMPOSE_FILE" exec -T web sh -c 'if [ -f /app/data/code-cleanup.db ]; then cat /app/data/code-cleanup.db; fi' \
-    > "$BACKUP_DIR/code-cleanup-$TIMESTAMP.db" || true
+  docker compose -f "$COMPOSE_FILE" exec -T web node -e "
+    const fs = require('fs');
+    const path = require('path');
+    const rawUrl = process.env.DATABASE_URL || '/app/data/code-cleanup.db';
+    const src = rawUrl.startsWith('file:') ? rawUrl.slice(5) : rawUrl;
+    if (!fs.existsSync(src)) process.exit(0);
+    const Database = require('/app/apps/web/dist/node_modules/better-sqlite3');
+    const tmp = path.join('/tmp', 'code-cleanup-backup-' + process.pid + '.db');
+    const db = new Database(src, { readonly: true });
+    db.backup(tmp)
+      .then(() => {
+        db.close();
+        process.stdout.write(fs.readFileSync(tmp));
+        fs.rmSync(tmp, { force: true });
+      })
+      .catch((err) => {
+        console.error(err);
+        fs.rmSync(tmp, { force: true });
+        process.exit(1);
+      });
+  " > "$BACKUP_DIR/code-cleanup-$TIMESTAMP.db" || {
+    rm -f "$BACKUP_DIR/code-cleanup-$TIMESTAMP.db"
+    echo "WARNING: SQLite online backup failed" >&2
+  }
 fi
 
 # 2. Pull and start the new image
 export CODE_CLEANUP_IMAGE="$NEW_IMAGE"
-docker compose -f "$COMPOSE_FILE" pull web worker
-docker compose -f "$COMPOSE_FILE" up -d --remove-orphans web worker
+docker compose -f "$COMPOSE_FILE" pull web
+docker compose -f "$COMPOSE_FILE" up -d --remove-orphans web
 
 # 3. Poll /api/health up to MAX_WAIT_SECONDS
 DEADLINE=$(( $(date +%s) + MAX_WAIT_SECONDS ))
@@ -55,11 +77,11 @@ echo "ERROR: Health check failed after ${MAX_WAIT_SECONDS}s. Initiating automati
 if [[ -n "$PREV_TAG" ]]; then
   echo "Rolling back to previous image: $PREV_TAG"
   export CODE_CLEANUP_IMAGE="$PREV_TAG"
-  docker compose -f "$COMPOSE_FILE" pull web worker || true
-  docker compose -f "$COMPOSE_FILE" up -d web worker
+  docker compose -f "$COMPOSE_FILE" pull web || true
+  docker compose -f "$COMPOSE_FILE" up -d web
 elif [[ -n "$PREV_IMAGE" ]]; then
   echo "Rolling back to container image ID: $PREV_IMAGE"
   export CODE_CLEANUP_IMAGE="$PREV_IMAGE"
-  docker compose -f "$COMPOSE_FILE" up -d web worker
+  docker compose -f "$COMPOSE_FILE" up -d web
 fi
 exit 1

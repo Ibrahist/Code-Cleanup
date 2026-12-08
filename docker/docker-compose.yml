@@ -1,6 +1,6 @@
 services:
   web:
-    image: ${CODE_CLEANUP_IMAGE:-ghcr.io/code-cleanup/code-cleanup:latest}
+    image: ${CODE_CLEANUP_IMAGE:-ghcr.io/ibrahist/code-cleanup:latest}
     build:
       context: ..
       dockerfile: docker/Dockerfile
@@ -32,34 +32,5 @@ services:
       timeout: 5s
       retries: 3
 
-  worker:
-    image: ${CODE_CLEANUP_IMAGE:-ghcr.io/code-cleanup/code-cleanup:latest}
-    restart: unless-stopped
-    command: ['node', '-e', 'console.log("worker runtime ready"); setInterval(() => {}, 60000);']
-    environment:
-      NODE_ENV: production
-      DATABASE_URL: ${DATABASE_URL:-/app/data/code-cleanup.db}
-      ALLOWED_SCAN_ROOT: ${ALLOWED_SCAN_ROOT:-/projects}
-      SCAN_SANDBOX_MODE: ${SCAN_SANDBOX_MODE:-host}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
-    volumes:
-      - cleanup_data:/app/data
-      - ${HOST_PROJECTS_DIR:-../samples}:/projects
-    depends_on:
-      web:
-        condition: service_healthy
-
-  postgres:
-    image: postgres:16-alpine
-    profiles: ['postgres']
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: code_cleanup
-      POSTGRES_USER: ${POSTGRES_USER:-cleanup}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cleanup_change_me}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-
 volumes:
   cleanup_data:
-  postgres_data:
