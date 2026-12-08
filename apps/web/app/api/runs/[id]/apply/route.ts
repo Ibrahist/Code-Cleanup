@@ -67,7 +67,15 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     dynamicUsageDetected: f.dynamicUsageDetected,
   }));
 
-  const baseline = run.baselineJson ? (JSON.parse(run.baselineJson) as BaselineResult) : undefined;
+  const storedBaseline = run.baselineJson
+    ? (JSON.parse(run.baselineJson) as BaselineResult)
+    : undefined;
+  const baseline =
+    storedBaseline &&
+    !storedBaseline.skipped &&
+    (storedBaseline.ranTests || storedBaseline.ranBuild)
+      ? storedBaseline
+      : undefined;
 
   const env = getEnv();
   const result = applySafeFixes({
@@ -77,6 +85,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     approvedIds: parsed.data.findingIds,
     branchName: parsed.data.branchName,
     baseline,
+    allowUnverified: parsed.data.allowUnverified,
   });
 
   if (result.error) {

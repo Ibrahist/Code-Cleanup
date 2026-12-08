@@ -99,6 +99,7 @@ export function runBaselineChecks(projectPath: string, stack: StackInfo): Baseli
     buildPassed,
     buildExitCode,
     buildOutput,
+    skipped: false,
   };
 }
 
@@ -130,6 +131,7 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     buildPassed: false,
     buildExitCode: null,
     buildOutput: '',
+    skipped: options.runBaseline === false,
   };
 
   if (options.runBaseline !== false) {

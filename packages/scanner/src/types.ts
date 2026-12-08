@@ -102,6 +102,7 @@ export interface BaselineResult {
   buildPassed: boolean;
   buildExitCode: number | null;
   buildOutput: string;
+  skipped?: boolean;
 }
 
 export interface ToolExecutionSummary {
@@ -183,6 +184,7 @@ export interface ApplyFixesOptions {
   baseline?: BaselineResult;
   configOverrides?: Partial<CleanupConfig>;
   dryRun?: boolean;
+  allowUnverified?: boolean;
 }
 
 export interface ApplyResult {

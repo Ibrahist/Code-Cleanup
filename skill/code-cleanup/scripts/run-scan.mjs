@@ -22,6 +22,7 @@ function parseArgs(argv) {
   let dryRun = true;
   let applySafe = false;
   let skipBaseline = false;
+  let allowUnverified = false;
   let json = false;
   let reportPath = null;
   let allowedRoot;
@@ -37,17 +38,28 @@ function parseArgs(argv) {
       dryRun = false;
       applySafe = true;
     } else if (arg === '--skip-baseline') skipBaseline = true;
+    else if (arg === '--allow-unverified') allowUnverified = true;
     else if (arg === '--json') json = true;
     else if (arg === '--report' && argv[i + 1]) reportPath = argv[++i];
   }
-  return { project, dryRun, applySafe, skipBaseline, json, reportPath, allowedRoot, help };
+  return {
+    project,
+    dryRun,
+    applySafe,
+    skipBaseline,
+    allowUnverified,
+    json,
+    reportPath,
+    allowedRoot,
+    help,
+  };
 }
 
 const args = parseArgs(process.argv.slice(2));
 
 if (args.help) {
   console.log(
-    'Usage: node run-scan.mjs [--project <path>] [--dry-run] [--apply-safe] [--skip-baseline] [--json] [--report <file>] [--allowed-root <dir>]',
+    'Usage: node run-scan.mjs [--project <path>] [--dry-run] [--apply-safe] [--skip-baseline] [--allow-unverified] [--json] [--report <file>] [--allowed-root <dir>]',
   );
   console.log(
     'Run deterministic cleanup scan (and optionally apply SAFE fixes on a cleanup branch).',
@@ -78,7 +90,8 @@ if (args.applySafe && !args.dryRun) {
     allowedRoot: args.allowedRoot,
     findings: scanResult.findings,
     approvedIds: safeIds,
-    baseline: scanResult.baseline,
+    baseline: args.skipBaseline ? undefined : scanResult.baseline,
+    allowUnverified: args.allowUnverified,
   });
 }
 

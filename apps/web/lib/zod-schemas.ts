@@ -30,6 +30,7 @@ export const applyFixesSchema = z.object({
     .trim()
     .regex(/^cleanup\/[a-zA-Z0-9._-]+$/, 'Branch must start with cleanup/')
     .optional(),
+  allowUnverified: z.boolean().optional(),
 });
 
 export const updateFindingStatusSchema = z.object({

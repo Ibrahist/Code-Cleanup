@@ -399,4 +399,173 @@ process.exit(1);
     const after = fs.readFileSync(path.join(dir, 'app.py'), 'utf8').replace(/\r\n/g, '\n');
     expect(after).toBe('import sys\nprint("ok")\n');
   });
+
+  it('reverts a breaking commit even when a skipped/empty baseline is passed in', () => {
+    const dir = createTempGitProject(
+      'const fs=require("fs"); if(!fs.readFileSync("src/index.js","utf8").includes("const a = 1;")) process.exit(1);',
+    );
+    const before = fs.readFileSync(path.join(dir, 'src', 'index.js'), 'utf8');
+    const after = 'const a = 2;\nconsole.log(a);\n';
+    const diff = createUnifiedDiff('src/index.js', before, after);
+
+    const finding: Finding = {
+      id: 'f-break-skip-baseline',
+      tool: 'eslint',
+      category: 'lint',
+      file: 'src/index.js',
+      line: 1,
+      rule: 'prefer-const',
+      message: 'breaking change',
+      severity: 'warning',
+      bucket: 'SAFE',
+      autoFixable: true,
+      status: 'approved',
+      diff,
+    };
+
+    const res = applySafeFixes({
+      projectPath: dir,
+      findings: [finding],
+      approvedIds: ['f-break-skip-baseline'],
+      branchName: 'cleanup/skip-baseline-check',
+      baseline: {
+        ranTests: false,
+        testsPassed: false,
+        testExitCode: null,
+        testOutput: '',
+        ranBuild: false,
+        buildPassed: false,
+        buildExitCode: null,
+        buildOutput: '',
+      },
+    });
+
+    expect(res.revertedIds).toEqual(['f-break-skip-baseline']);
+    expect(res.commits[0]?.status).toBe('reverted');
+    expect(fs.readFileSync(path.join(dir, 'src', 'index.js'), 'utf8').replace(/\r\n/g, '\n')).toBe(
+      before.replace(/\r\n/g, '\n'),
+    );
+  });
+
+  it('verifies and reverts when a build-only project breaks its build', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-build-only-'));
+    tempDirs.push(dir);
+
+    execCommand('git', ['init', '-b', 'main'], { cwd: dir });
+    execCommand('git', ['config', 'core.autocrlf', 'false'], { cwd: dir });
+    execCommand('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    execCommand('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'build-only-fixture',
+        scripts: { build: 'node build.js' },
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(dir, 'build.js'),
+      'const fs=require("fs"); if(!fs.readFileSync("src/index.js","utf8").includes("const a = 1;")) process.exit(1);',
+      'utf8',
+    );
+    fs.mkdirSync(path.join(dir, 'src'));
+    const before = 'const a = 1;\nconsole.log(a);\n';
+    fs.writeFileSync(path.join(dir, 'src', 'index.js'), before, 'utf8');
+    execCommand('git', ['add', '.'], { cwd: dir });
+    execCommand('git', ['commit', '-m', 'init'], { cwd: dir });
+
+    const after = 'const a = 2;\nconsole.log(a);\n';
+    const diff = createUnifiedDiff('src/index.js', before, after);
+    const finding: Finding = {
+      id: 'f-build-break',
+      tool: 'eslint',
+      category: 'lint',
+      file: 'src/index.js',
+      line: 1,
+      rule: 'prefer-const',
+      message: 'breaks build',
+      severity: 'warning',
+      bucket: 'SAFE',
+      autoFixable: true,
+      status: 'approved',
+      diff,
+    };
+
+    const res = applySafeFixes({
+      projectPath: dir,
+      findings: [finding],
+      approvedIds: ['f-build-break'],
+      branchName: 'cleanup/build-only-check',
+    });
+
+    expect(res.revertedIds).toEqual(['f-build-break']);
+    expect(res.commits[0]?.status).toBe('reverted');
+    expect(fs.readFileSync(path.join(dir, 'src', 'index.js'), 'utf8').replace(/\r\n/g, '\n')).toBe(
+      before,
+    );
+  });
+
+  it('refuses unverified apply when no test or build check can verify, unless allowUnverified is set', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-no-checks-'));
+    tempDirs.push(dir);
+
+    execCommand('git', ['init', '-b', 'main'], { cwd: dir });
+    execCommand('git', ['config', 'core.autocrlf', 'false'], { cwd: dir });
+    execCommand('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    execCommand('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'no-checks-fixture' }),
+      'utf8',
+    );
+    fs.mkdirSync(path.join(dir, 'src'));
+    const before = 'const a = 1;\nconsole.log(a);\n';
+    fs.writeFileSync(path.join(dir, 'src', 'index.js'), before, 'utf8');
+    execCommand('git', ['add', '.'], { cwd: dir });
+    execCommand('git', ['commit', '-m', 'init'], { cwd: dir });
+
+    const after = 'const a = 2;\nconsole.log(a);\n';
+    const diff = createUnifiedDiff('src/index.js', before, after);
+    const finding: Finding = {
+      id: 'f-unverified',
+      tool: 'eslint',
+      category: 'lint',
+      file: 'src/index.js',
+      line: 1,
+      rule: 'prefer-const',
+      message: 'unverified change',
+      severity: 'warning',
+      bucket: 'SAFE',
+      autoFixable: true,
+      status: 'approved',
+      diff,
+    };
+
+    const refused = applySafeFixes({
+      projectPath: dir,
+      findings: [finding],
+      approvedIds: ['f-unverified'],
+      branchName: 'cleanup/unverified-refused',
+    });
+    expect(refused.error).toMatch(/without verification|allowUnverified/i);
+    expect(refused.appliedIds).toEqual([]);
+    expect(fs.readFileSync(path.join(dir, 'src', 'index.js'), 'utf8').replace(/\r\n/g, '\n')).toBe(
+      before,
+    );
+
+    const optedIn = applySafeFixes({
+      projectPath: dir,
+      findings: [finding],
+      approvedIds: ['f-unverified'],
+      branchName: 'cleanup/unverified-optin',
+      allowUnverified: true,
+    });
+    expect(optedIn.error).toBeUndefined();
+    expect(optedIn.appliedIds).toEqual(['f-unverified']);
+    expect(fs.readFileSync(path.join(dir, 'src', 'index.js'), 'utf8').replace(/\r\n/g, '\n')).toBe(
+      after,
+    );
+  });
 });

@@ -513,6 +513,34 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
     };
   }
 
+  const stack = detectStack(safePath);
+  const hasRecordedBaseline = Boolean(
+    options.baseline &&
+      !options.baseline.skipped &&
+      (options.baseline.ranTests || options.baseline.ranBuild),
+  );
+  const baseline = hasRecordedBaseline ? options.baseline! : runBaselineChecks(safePath, stack);
+  const canVerifyTests = baseline.ranTests && baseline.testsPassed;
+  const canVerifyBuild = baseline.ranBuild && baseline.buildPassed;
+  const canVerify = canVerifyTests || canVerifyBuild;
+
+  if (!canVerify && !options.allowUnverified) {
+    const reason =
+      !baseline.ranTests && !baseline.ranBuild
+        ? 'Refusing to apply fixes without verification: no test or build script detected. Pass allowUnverified (or --allow-unverified) to opt in explicitly.'
+        : 'Refusing to apply fixes without verification: baseline tests/build did not pass. Fix baseline checks first or pass allowUnverified (or --allow-unverified) to opt in explicitly.';
+    return {
+      branch: cleanCheck.currentBranch ?? 'unknown',
+      commits: [],
+      appliedIds: [],
+      revertedIds: [],
+      skippedIds: options.approvedIds,
+      baseline,
+      final: null,
+      error: reason,
+    };
+  }
+
   const branchRes = ensureCleanupBranch(safePath, options.branchName);
   if (branchRes.error) {
     return {
@@ -521,14 +549,11 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
       appliedIds: [],
       revertedIds: [],
       skippedIds: options.approvedIds,
-      baseline: options.baseline ?? null,
+      baseline,
       final: null,
       error: branchRes.error,
     };
   }
-
-  const stack = detectStack(safePath);
-  const baseline = options.baseline ?? runBaselineChecks(safePath, stack);
 
   // Group findings by category so each category gets one dedicated small commit
   const byCategory = new Map<string, Finding[]>();
@@ -633,12 +658,13 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
     const shaRes = execCommand('git', ['rev-parse', '--short', 'HEAD'], { cwd: safePath });
     const sha = shaRes.exitCode === 0 ? shaRes.stdout.trim() : null;
 
-    // Re-run tests/build after commit if baseline was green
+    // Re-run tests/build after commit whenever any baseline check passed beforehand
     let verificationPassed = true;
-    if (baseline.ranTests && baseline.testsPassed) {
+    if (canVerify) {
       const checkAfter = runBaselineChecks(safePath, stack);
-      const buildFailed = baseline.ranBuild && baseline.buildPassed && !checkAfter.buildPassed;
-      if (!checkAfter.testsPassed || buildFailed) {
+      const testsFailed = canVerifyTests && !checkAfter.testsPassed;
+      const buildFailed = canVerifyBuild && !checkAfter.buildPassed;
+      if (testsFailed || buildFailed) {
         verificationPassed = false;
       }
     }
