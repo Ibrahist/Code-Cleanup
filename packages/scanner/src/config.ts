@@ -23,6 +23,7 @@ export const DEFAULT_PROTECTED_FILES: readonly string[] = [
   'package-lock.json',
   'pnpm-lock.yaml',
   'yarn.lock',
+  'bun.lock',
   'bun.lockb',
   'Cargo.lock',
   'go.sum',

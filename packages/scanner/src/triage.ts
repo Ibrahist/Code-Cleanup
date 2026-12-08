@@ -158,7 +158,8 @@ export function triage(findings: Finding[], options: TriageOptions): Finding[] {
       };
     }
 
-    // Rule override to 'off' should have been filtered, but respect here too
+    // Rule override to 'off' should have been filtered, but respect here too;
+    // 'warn' and 'error' override the finding's severity.
     const override = options.config.ruleOverrides[finding.rule];
     if (override === 'off') {
       return {
@@ -168,59 +169,69 @@ export function triage(findings: Finding[], options: TriageOptions): Finding[] {
         reason: 'Disabled via .cleanup.json ruleOverrides',
       };
     }
+    const effectiveFinding: Finding =
+      override === 'error'
+        ? { ...finding, severity: 'error' }
+        : override === 'warn'
+          ? { ...finding, severity: 'warning' }
+          : finding;
 
-    if (finding.tool === 'prettier' || finding.tool === 'gofmt' || finding.tool === 'cargo-fmt') {
+    if (
+      effectiveFinding.tool === 'prettier' ||
+      effectiveFinding.tool === 'gofmt' ||
+      effectiveFinding.tool === 'cargo-fmt'
+    ) {
       return {
-        ...finding,
+        ...effectiveFinding,
         bucket: 'SAFE',
         reason: 'Deterministic formatting change with no behavioral impact',
       };
     }
 
-    if (finding.tool === 'madge' || finding.tool === 'tsc') {
+    if (effectiveFinding.tool === 'madge' || effectiveFinding.tool === 'tsc') {
       return {
-        ...finding,
+        ...effectiveFinding,
         bucket: 'REPORT_ONLY',
         autoFixable: false,
         reason:
-          finding.tool === 'madge'
+          effectiveFinding.tool === 'madge'
             ? 'Circular dependency requires architectural refactoring'
             : 'Type error requires human review',
       };
     }
 
-    if (finding.tool === 'eslint') {
+    if (effectiveFinding.tool === 'eslint') {
       if (
-        finding.rule === 'complexity' ||
-        finding.rule === 'max-depth' ||
-        finding.rule === 'max-lines-per-function'
+        effectiveFinding.rule === 'complexity' ||
+        effectiveFinding.rule === 'max-depth' ||
+        effectiveFinding.rule === 'max-lines-per-function'
       ) {
         return {
-          ...finding,
+          ...effectiveFinding,
           bucket: 'REPORT_ONLY',
           autoFixable: false,
           reason: 'Complexity hotspot reported for manual refactoring',
         };
       }
 
-      if (finding.autoFixable && SAFE_ESLINT_RULES.has(finding.rule)) {
+      if (effectiveFinding.autoFixable && SAFE_ESLINT_RULES.has(effectiveFinding.rule)) {
         return {
-          ...finding,
+          ...effectiveFinding,
           bucket: 'SAFE',
           reason: 'Safe deterministic ESLint auto-fix (unused import/var or style)',
         };
       }
 
-      if (finding.autoFixable && !baselineBroken) {
+      if (effectiveFinding.autoFixable && !baselineBroken) {
         return {
-          ...finding,
+          ...effectiveFinding,
           bucket: 'REVIEW',
           reason: 'Auto-fixable ESLint rule requiring diff review',
         };
       }
 
       return {
-        ...finding,
+        ...effectiveFinding,
         bucket: 'REPORT_ONLY',
         autoFixable: false,
         reason: baselineBroken
@@ -229,11 +240,11 @@ export function triage(findings: Finding[], options: TriageOptions): Finding[] {
       };
     }
 
-    if (finding.tool === 'knip' || finding.tool === 'depcheck') {
-      const risk = hasDynamicUsageRisk(finding, corpus);
+    if (effectiveFinding.tool === 'knip' || effectiveFinding.tool === 'depcheck') {
+      const risk = hasDynamicUsageRisk(effectiveFinding, corpus);
       if (risk.risky) {
         return {
-          ...finding,
+          ...effectiveFinding,
           bucket: 'REPORT_ONLY',
           autoFixable: false,
           dynamicUsageDetected: true,
@@ -242,47 +253,47 @@ export function triage(findings: Finding[], options: TriageOptions): Finding[] {
       }
       if (baselineBroken) {
         return {
-          ...finding,
+          ...effectiveFinding,
           bucket: 'REPORT_ONLY',
           autoFixable: false,
           reason: 'Dead-code removal disabled because baseline tests are absent or failing',
         };
       }
       return {
-        ...finding,
+        ...effectiveFinding,
         bucket: 'REVIEW',
         reason: 'Unused export/dependency candidate; verify before deleting',
       };
     }
 
-    if (finding.tool === 'jscpd') {
+    if (effectiveFinding.tool === 'jscpd') {
       return {
-        ...finding,
+        ...effectiveFinding,
         bucket: 'REVIEW',
         autoFixable: false,
         reason: 'Code duplication detected; consider extracting helper if 3+ copies exist',
       };
     }
 
-    if (finding.tool === 'ruff') {
-      if (finding.autoFixable && finding.bucket === 'SAFE') {
+    if (effectiveFinding.tool === 'ruff') {
+      if (effectiveFinding.autoFixable && effectiveFinding.bucket === 'SAFE') {
         return {
-          ...finding,
+          ...effectiveFinding,
           bucket: 'SAFE',
           reason: 'Ruff safe auto-fix',
         };
       }
       return {
-        ...finding,
+        ...effectiveFinding,
         bucket: baselineBroken ? 'REPORT_ONLY' : 'REVIEW',
         reason: 'Ruff finding requiring review',
       };
     }
 
     return {
-      ...finding,
+      ...effectiveFinding,
       bucket: 'REPORT_ONLY',
-      reason: finding.reason ?? 'Requires human review',
+      reason: effectiveFinding.reason ?? 'Requires human review',
     };
   });
 }

@@ -13,6 +13,8 @@ import { createUnifiedDiff } from './diff.js';
 import { execCommand, resolveJsToolCommand, resolveLocalBin, resolvePathBin } from './exec.js';
 import {
   deduplicateFindingIds,
+  normalizeCargoClippyOutput,
+  normalizeCargoFmtOutput,
   normalizeDepcheckOutput,
   normalizeEslintOutput,
   normalizeGofmtOutput,
@@ -29,6 +31,7 @@ import {
 import { calculateHealthScore, generateCleanupReport, triage } from './triage.js';
 import type {
   BaselineResult,
+  CleanupConfig,
   Finding,
   ScanOptions,
   ScanProgressEvent,
@@ -143,6 +146,29 @@ function resolveToolBinary(
   return resolvePathBin(binName) ?? binName;
 }
 
+function isGolangciLintV2(stack: StackInfo): boolean {
+  const version = stack.tools.find((t) => t.name === 'golangci-lint')?.version ?? '';
+  const match = /\b(?:version\s+v?|v)?(\d+)\.\d+/i.exec(version);
+  if (!match?.[1]) return false;
+  return Number.parseInt(match[1], 10) >= 2;
+}
+
+function buildEslintComplexityRuleArgs(config: CleanupConfig): string[] {
+  const args: string[] = [];
+  const rules: Array<[string, number]> = [
+    ['complexity', config.maxComplexity],
+    ['max-depth', config.maxDepth],
+    ['max-lines-per-function', config.maxLinesPerFunction],
+  ];
+  for (const [ruleName, threshold] of rules) {
+    const override = config.ruleOverrides[ruleName];
+    if (override === 'off') continue;
+    const level = override === 'error' ? 'error' : 'warn';
+    args.push('--rule', `${ruleName}: [${level}, ${threshold}]`);
+  }
+  return args;
+}
+
 function extractFailureMessage(
   stderr: string,
   stdout: string,
@@ -212,10 +238,11 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     recordSkipped('eslint', 'skipped-missing', 'eslint not installed in project or PATH');
   } else {
     emit(options.onProgress, 'scan', 'Running ESLint', 35, 'eslint');
+    const complexityRuleArgs = buildEslintComplexityRuleArgs(config);
     const inv = resolveJsToolCommand(
       safePath,
       'eslint',
-      ['.', '--format', 'json', '--no-error-on-unmatched-pattern'],
+      ['.', '--format', 'json', '--no-error-on-unmatched-pattern', ...complexityRuleArgs],
       binOpts,
     );
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
@@ -722,7 +749,10 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     }
     if (config.tools['golangci-lint'] && isToolAvailableInStack(stack, 'golangci-lint')) {
       const golangciBin = resolveToolBinary(safePath, 'golangci-lint', binOpts);
-      const res = execCommand(golangciBin, ['run', '--out-format', 'json'], {
+      const goLintArgs = isGolangciLintV2(stack)
+        ? ['run', '--output.json.path', 'stdout']
+        : ['run', '--out-format', 'json'];
+      const res = execCommand(golangciBin, goLintArgs, {
         cwd: safePath,
       });
       if (res.missingBinary) {
@@ -761,6 +791,89 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
             findingsCount: normalized.length,
           });
         }
+      }
+    }
+  }
+
+  // 10. Rust tools (cargo fmt + cargo clippy)
+  if (stack.languages.includes('rust')) {
+    const cargoBin = resolveToolBinary(safePath, 'cargo', binOpts);
+    if (config.tools['cargo-fmt']) {
+      if (isToolAvailableInStack(stack, 'cargo-fmt')) {
+        emit(options.onProgress, 'scan', 'Checking Rust formatting with cargo fmt', 88, 'cargo-fmt');
+        const res = execCommand(cargoBin, ['fmt', '--', '--check', '-l'], { cwd: safePath });
+        if (res.missingBinary) {
+          recordSkipped('cargo-fmt', 'skipped-missing', 'cargo binary not found');
+        } else if (res.timedOut || (res.exitCode !== 0 && res.exitCode !== 1)) {
+          toolSummaries.push({
+            tool: 'cargo-fmt',
+            status: 'failed',
+            durationMs: res.durationMs,
+            findingsCount: 0,
+            message: extractFailureMessage(
+              res.stderr,
+              res.stdout,
+              `cargo fmt exited with code ${res.exitCode}`,
+            ),
+          });
+        } else {
+          const normalized = normalizeCargoFmtOutput(safePath, res.stdout);
+          rawFindings.push(...normalized);
+          toolSummaries.push({
+            tool: 'cargo-fmt',
+            status: 'ran',
+            durationMs: res.durationMs,
+            findingsCount: normalized.length,
+          });
+        }
+      } else {
+        recordSkipped('cargo-fmt', 'skipped-missing', 'cargo not installed');
+      }
+    }
+
+    if (config.tools['cargo-clippy']) {
+      if (isToolAvailableInStack(stack, 'cargo-clippy')) {
+        emit(options.onProgress, 'scan', 'Running Rust lints with cargo clippy', 89, 'cargo-clippy');
+        const res = execCommand(cargoBin, ['clippy', '--message-format=json', '--no-deps'], {
+          cwd: safePath,
+        });
+        if (res.missingBinary) {
+          recordSkipped('cargo-clippy', 'skipped-missing', 'cargo binary not found');
+        } else if (res.timedOut) {
+          toolSummaries.push({
+            tool: 'cargo-clippy',
+            status: 'failed',
+            durationMs: res.durationMs,
+            findingsCount: 0,
+            message: 'cargo clippy timed out',
+          });
+        } else {
+          const normalized = normalizeCargoClippyOutput(safePath, res.stdout);
+          const hasJsonLines = res.stdout.split(/\r?\n/).some((l) => l.trim().startsWith('{'));
+          if (res.exitCode !== 0 && !hasJsonLines) {
+            toolSummaries.push({
+              tool: 'cargo-clippy',
+              status: 'failed',
+              durationMs: res.durationMs,
+              findingsCount: 0,
+              message: extractFailureMessage(
+                res.stderr,
+                res.stdout,
+                `cargo clippy exited with code ${res.exitCode}`,
+              ),
+            });
+          } else {
+            rawFindings.push(...normalized);
+            toolSummaries.push({
+              tool: 'cargo-clippy',
+              status: 'ran',
+              durationMs: res.durationMs,
+              findingsCount: normalized.length,
+            });
+          }
+        }
+      } else {
+        recordSkipped('cargo-clippy', 'skipped-missing', 'cargo not installed');
       }
     }
   }

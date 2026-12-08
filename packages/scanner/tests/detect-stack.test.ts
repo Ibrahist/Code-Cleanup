@@ -78,4 +78,25 @@ describe('detectStack across fixture project types', () => {
     expect(stack.languages).toContain('typescript');
     expect(stack.frameworks).toContain('react');
   });
+
+  it('detects bun.lock and does not infer pytest from a standalone .py file', () => {
+    const bunDir = makeTempDir();
+    fs.writeFileSync(path.join(bunDir, 'package.json'), JSON.stringify({ name: 'bun-app' }), 'utf8');
+    fs.writeFileSync(path.join(bunDir, 'bun.lock'), '{}\n', 'utf8');
+    expect(detectStack(bunDir).packageManager).toBe('bun');
+
+    const pyScriptDir = makeTempDir();
+    fs.writeFileSync(path.join(pyScriptDir, 'script.py'), 'print("hello")\n', 'utf8');
+    const pyScriptStack = detectStack(pyScriptDir);
+    expect(pyScriptStack.languages).toContain('python');
+    expect(pyScriptStack.hasTests).toBe(false);
+    expect(pyScriptStack.testCommand).toBeNull();
+
+    const pytestDir = makeTempDir();
+    fs.mkdirSync(path.join(pytestDir, 'tests'), { recursive: true });
+    fs.writeFileSync(path.join(pytestDir, 'tests', 'test_main.py'), 'def test_ok(): assert True\n', 'utf8');
+    const pytestStack = detectStack(pytestDir);
+    expect(pytestStack.hasTests).toBe(true);
+    expect(pytestStack.testCommand).toEqual(['pytest']);
+  });
 });

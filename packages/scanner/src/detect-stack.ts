@@ -28,7 +28,12 @@ function detectPackageManager(rootPath: string): PackageManager {
     return 'pnpm';
   }
   if (fs.existsSync(path.join(rootPath, 'yarn.lock'))) return 'yarn';
-  if (fs.existsSync(path.join(rootPath, 'bun.lockb'))) return 'bun';
+  if (
+    fs.existsSync(path.join(rootPath, 'bun.lock')) ||
+    fs.existsSync(path.join(rootPath, 'bun.lockb'))
+  ) {
+    return 'bun';
+  }
   if (
     fs.existsSync(path.join(rootPath, 'package-lock.json')) ||
     fs.existsSync(path.join(rootPath, 'package.json'))
@@ -66,6 +71,53 @@ function hasAnyFileWithExtension(dir: string, extensions: string[], depth = 0): 
     }
   }
   return false;
+}
+
+function hasPythonTestSuite(rootPath: string): boolean {
+  if (
+    fs.existsSync(path.join(rootPath, 'pytest.ini')) ||
+    fs.existsSync(path.join(rootPath, 'conftest.py'))
+  ) {
+    return true;
+  }
+  for (const cfg of ['pyproject.toml', 'tox.ini', 'setup.cfg']) {
+    const full = path.join(rootPath, cfg);
+    if (fs.existsSync(full)) {
+      try {
+        if (/\bpytest\b/i.test(fs.readFileSync(full, 'utf8'))) return true;
+      } catch {
+        // ignore unreadable file
+      }
+    }
+  }
+  const hasPyTestFile = (dir: string, depth = 0): boolean => {
+    if (depth > 3) return false;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    for (const entry of entries) {
+      if (
+        entry.name === 'node_modules' ||
+        entry.name === '.git' ||
+        entry.name === '.venv' ||
+        entry.name === 'venv' ||
+        entry.name === '__pycache__'
+      ) {
+        continue;
+      }
+      if (entry.isFile() && (/^test_.+\.py$/.test(entry.name) || /^.+_test\.py$/.test(entry.name))) {
+        return true;
+      }
+      if (entry.isDirectory() && hasPyTestFile(path.join(dir, entry.name), depth + 1)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  return hasPyTestFile(rootPath);
 }
 
 function buildPackageManagerScriptCommand(pm: PackageManager, script: string): string[] {
@@ -124,9 +176,10 @@ export function detectStack(
   if ('vite' in allDeps) frameworks.push('vite');
 
   const scripts = pkg?.scripts ?? {};
+  const hasPyTests = hasPython && hasPythonTestSuite(rootPath);
   const hasTests =
     Boolean(scripts.test && !scripts.test.includes('no test specified')) ||
-    hasPython ||
+    hasPyTests ||
     hasGo ||
     hasRust;
   const hasBuild = Boolean(scripts.build);
@@ -138,7 +191,7 @@ export function detectStack(
     testCommand = ['go', 'test', './...'];
   } else if (hasRust) {
     testCommand = ['cargo', 'test'];
-  } else if (hasPython) {
+  } else if (hasPyTests) {
     testCommand = ['pytest'];
   }
 

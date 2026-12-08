@@ -397,4 +397,149 @@ process.exit(0);
     expect(madgeFindings[0]?.message).toContain('src/a.ts');
     expect(madgeFindings[0]?.message).toContain('src/b.ts');
   });
+
+  it('supports golangci-lint v2 flags, Rust cargo-fmt/cargo-clippy, complexity thresholds, and warn/error ruleOverrides', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-gaps-'));
+    tempDirs.push(dir);
+
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'gaps-fixture', type: 'module' }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(dir, 'eslint.config.mjs'),
+      `export default [{ rules: { 'prefer-const': 'warn' } }];\n`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(dir, 'complex.js'),
+      `export function deep(a, b, c) {
+  let x = 1;
+  if (a) {
+    if (b) {
+      if (c) {
+        return x + 1;
+      }
+    }
+  }
+  return x;
+}
+`,
+      'utf8',
+    );
+    fs.writeFileSync(path.join(dir, 'go.mod'), 'module example.com/v2test\n', 'utf8');
+    fs.writeFileSync(
+      path.join(dir, 'Cargo.toml'),
+      '[package]\nname = "demo"\nversion = "0.1.0"\n',
+      'utf8',
+    );
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'main.rs'), 'fn main() {}\n', 'utf8');
+
+    const binDir = path.join(dir, 'node_modules', '.bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    linkRealBin(dir, 'eslint', REAL_ESLINT_BIN);
+
+    // golangci-lint v2 shim: fails on removed --out-format, succeeds on --output.json.path stdout
+    const goLintImpl = path.join(binDir, 'golangci-v2.cjs');
+    fs.writeFileSync(
+      goLintImpl,
+      `if (process.argv.includes('--version')) { console.log('golangci-lint has version 2.1.0 built with go1.24'); process.exit(0); }
+if (process.argv.includes('--out-format')) { console.error('Error: unknown flag: --out-format'); process.exit(1); }
+const idx = process.argv.indexOf('--output.json.path');
+if (idx !== -1 && process.argv[idx + 1] === 'stdout') {
+  console.log(JSON.stringify({ Issues: [{ FromLinter: 'govet', Text: 'unreachable code', Pos: { Filename: 'main.go', Line: 7, Column: 2 } }] }));
+  process.exit(1);
+}
+process.exit(2);
+`,
+      'utf8',
+    );
+    linkRealBin(dir, 'golangci-lint', goLintImpl);
+
+    // cargo shim supporting fmt -- --check -l and clippy --message-format=json
+    const cargoImpl = path.join(binDir, 'cargo-shim.cjs');
+    fs.writeFileSync(
+      cargoImpl,
+      `if (process.argv.includes('--version')) { console.log('cargo 1.85.0'); process.exit(0); }
+if (process.argv[2] === 'fmt') {
+  console.log('src/main.rs');
+  process.exit(1);
+}
+if (process.argv[2] === 'clippy') {
+  console.log(JSON.stringify({
+    reason: 'compiler-message',
+    message: {
+      level: 'warning',
+      message: 'unused variable: x',
+      code: { code: 'clippy::unused_variables' },
+      spans: [{ file_name: 'src/main.rs', line_start: 1, column_start: 5, is_primary: true }],
+    },
+  }));
+  process.exit(0);
+}
+process.exit(0);
+`,
+      'utf8',
+    );
+    linkRealBin(dir, 'cargo', cargoImpl);
+
+    const result = await runScan({
+      projectPath: dir,
+      dryRun: true,
+      runBaseline: false,
+      configOverrides: {
+        maxDepth: 2,
+        maxComplexity: 2,
+        maxLinesPerFunction: 5,
+        ruleOverrides: {
+          'prefer-const': 'error',
+          'max-depth': 'error',
+          govet: 'error',
+        },
+        tools: {
+          eslint: true,
+          prettier: false,
+          tsc: false,
+          knip: false,
+          depcheck: false,
+          madge: false,
+          jscpd: false,
+          ruff: false,
+          gofmt: false,
+          'golangci-lint': true,
+          'cargo-fmt': true,
+          'cargo-clippy': true,
+        },
+      },
+    });
+
+    // 1. golangci-lint v2 worked
+    const goFinding = result.findings.find((f) => f.tool === 'golangci-lint');
+    expect(goFinding?.rule).toBe('govet');
+    expect(goFinding?.severity).toBe('error'); // overridden from warning -> error
+
+    // 2. Rust cargo-fmt and cargo-clippy ran
+    expect(result.findings.some((f) => f.tool === 'cargo-fmt' && f.file === 'src/main.rs')).toBe(
+      true,
+    );
+    expect(
+      result.findings.some(
+        (f) => f.tool === 'cargo-clippy' && f.rule === 'clippy::unused_variables',
+      ),
+    ).toBe(true);
+
+    // 3. Complexity thresholds (maxDepth, maxComplexity, maxLinesPerFunction) triggered real ESLint findings
+    const eslintRules = result.findings.filter((f) => f.tool === 'eslint').map((f) => f.rule);
+    expect(eslintRules).toContain('max-depth');
+    expect(eslintRules).toContain('complexity');
+    expect(eslintRules).toContain('max-lines-per-function');
+
+    // 4. ruleOverrides 'error' elevated prefer-const and max-depth severities to 'error'
+    const preferConst = result.findings.find((f) => f.rule === 'prefer-const');
+    expect(preferConst?.severity).toBe('error');
+    const maxDepth = result.findings.find((f) => f.rule === 'max-depth');
+    expect(maxDepth?.severity).toBe('error');
+  });
 });

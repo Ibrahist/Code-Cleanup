@@ -430,6 +430,23 @@ function runToolFixesForGroup(
     }
   }
 
+  if (tools.has('cargo-fmt') && checkBinaryInstalled(projectPath, 'cargo').installed) {
+    const rustFiles = Array.from(
+      new Set(groupFindings.filter((f) => f.tool === 'cargo-fmt').map((f) => f.file)),
+    );
+    const rustfmtBin = resolveLocalBin(projectPath, 'rustfmt') ?? 'rustfmt';
+    const res = execCommand(rustfmtBin, rustFiles, { cwd: projectPath });
+    if (res.missingBinary) {
+      const cargoBin = resolveLocalBin(projectPath, 'cargo') ?? 'cargo';
+      const fallback = execCommand(cargoBin, ['fmt', '--', ...rustFiles], { cwd: projectPath });
+      if (fallback.exitCode !== 0) {
+        return { ok: false, message: fallback.stderr.trim() || 'cargo fmt failed' };
+      }
+    } else if (res.exitCode !== 0) {
+      return { ok: false, message: res.stderr.trim() || 'rustfmt failed' };
+    }
+  }
+
   // Fallback for approved findings with explicit diffs if no files changed yet
   if (getModifiedFilesFromGit(projectPath).length === 0) {
     for (const f of groupFindings) {

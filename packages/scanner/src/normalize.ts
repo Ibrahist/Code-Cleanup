@@ -605,6 +605,94 @@ export function normalizeGolangciOutput(projectPath: string, rawJson: string): F
   }
 }
 
+export function normalizeCargoFmtOutput(projectPath: string, stdout: string): Finding[] {
+  const seen = new Set<string>();
+  const findings: Finding[] = [];
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const diffMatch = /^Diff in (.+?) at line \d+/.exec(line);
+    const candidate = diffMatch?.[1] ?? (line.endsWith('.rs') ? line : null);
+    if (!candidate) continue;
+    const rel = toRelativeFile(projectPath, candidate);
+    if (seen.has(rel)) continue;
+    seen.add(rel);
+    const message = 'Rust file formatting differs from rustfmt';
+    findings.push({
+      id: makeFindingId('cargo-fmt', rel, 1, null, 'cargo-fmt/format', message),
+      tool: 'cargo-fmt',
+      category: 'formatting',
+      file: rel,
+      line: 1,
+      rule: 'cargo-fmt/format',
+      message,
+      severity: 'info',
+      bucket: 'SAFE',
+      autoFixable: true,
+      status: 'pending',
+    });
+  }
+  return deduplicateFindingIds(findings);
+}
+
+interface CargoClippySpan {
+  file_name?: string;
+  line_start?: number;
+  column_start?: number;
+  is_primary?: boolean;
+}
+
+interface CargoClippyRecord {
+  reason?: string;
+  message?: {
+    level?: string;
+    message?: string;
+    code?: { code?: string } | null;
+    spans?: CargoClippySpan[];
+  };
+}
+
+export function normalizeCargoClippyOutput(projectPath: string, ndjson: string): Finding[] {
+  if (!ndjson.trim()) return [];
+  const findings: Finding[] = [];
+  for (const rawLine of ndjson.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed.startsWith('{')) continue;
+    let record: CargoClippyRecord;
+    try {
+      record = JSON.parse(trimmed) as CargoClippyRecord;
+    } catch {
+      continue;
+    }
+    if (record.reason !== 'compiler-message' || !record.message) continue;
+    const level = record.message.level;
+    if (level !== 'warning' && level !== 'error') continue;
+    const primarySpan =
+      record.message.spans?.find((s) => s.is_primary) ?? record.message.spans?.[0];
+    if (!primarySpan?.file_name) continue;
+    const rel = toRelativeFile(projectPath, primarySpan.file_name);
+    const line = primarySpan.line_start ?? null;
+    const column = primarySpan.column_start ?? null;
+    const rule = record.message.code?.code ?? 'cargo-clippy';
+    const message = record.message.message ?? 'Clippy lint finding';
+    findings.push({
+      id: makeFindingId('cargo-clippy', rel, line, column, rule, message),
+      tool: 'cargo-clippy',
+      category: 'lint',
+      file: rel,
+      line,
+      column,
+      rule,
+      message,
+      severity: level === 'error' ? 'error' : 'warning',
+      bucket: 'REPORT_ONLY',
+      autoFixable: false,
+      status: 'pending',
+    });
+  }
+  return deduplicateFindingIds(findings);
+}
+
 export function normalizeFindings(params: {
   projectPath: string;
   eslintJson?: string;
@@ -619,6 +707,8 @@ export function normalizeFindings(params: {
   ruffJson?: string;
   gofmtText?: string;
   golangciJson?: string;
+  cargoFmtText?: string;
+  cargoClippyNdjson?: string;
 }): Finding[] {
   const all: Finding[] = [];
   if (params.eslintJson) {
@@ -652,6 +742,12 @@ export function normalizeFindings(params: {
   }
   if (params.golangciJson) {
     all.push(...normalizeGolangciOutput(params.projectPath, params.golangciJson));
+  }
+  if (params.cargoFmtText) {
+    all.push(...normalizeCargoFmtOutput(params.projectPath, params.cargoFmtText));
+  }
+  if (params.cargoClippyNdjson) {
+    all.push(...normalizeCargoClippyOutput(params.projectPath, params.cargoClippyNdjson));
   }
   return deduplicateFindingIds(all);
 }
