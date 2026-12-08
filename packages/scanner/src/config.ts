@@ -286,13 +286,19 @@ export function loadCleanupConfig(
 
   if (fs.existsSync(configFile)) {
     try {
-      const raw = fs.readFileSync(configFile, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<CleanupConfig>;
-      if (parsed && typeof parsed === 'object') {
-        diskConfig = parsed;
+      const realRoot = fs.realpathSync(projectRoot);
+      const realConfig = fs.realpathSync(configFile);
+      const rel = path.relative(realRoot, realConfig);
+      const escapes = rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+      if (!escapes) {
+        const raw = fs.readFileSync(realConfig, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<CleanupConfig>;
+        if (parsed && typeof parsed === 'object') {
+          diskConfig = parsed;
+        }
       }
     } catch {
-      // Ignore malformed .cleanup.json and fall back to defaults
+      // Ignore unreadable or malformed .cleanup.json and fall back to defaults
     }
   }
 

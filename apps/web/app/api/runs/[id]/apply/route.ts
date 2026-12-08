@@ -2,6 +2,7 @@ import {
   applySafeFixes,
   type BaselineResult,
   type Bucket,
+  type CleanupConfig,
   type Finding,
   type FindingStatus,
   type Severity,
@@ -14,8 +15,8 @@ import { getDb } from '@/lib/db';
 import { getEnv } from '@/lib/env';
 import { logJson } from '@/lib/logger';
 import { validateRequestSecurity } from '@/lib/request-security';
-import { findings, projects, runs } from '@/lib/schema';
-import { applyFixesSchema } from '@/lib/zod-schemas';
+import { findings, projects, runs, settings } from '@/lib/schema';
+import { applyFixesSchema, cleanupConfigSchema } from '@/lib/zod-schemas';
 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   const rejected = validateRequestSecurity(req, { requireJsonBody: true });
@@ -80,6 +81,21 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       ? storedBaseline
       : undefined;
 
+  const settingsRow =
+    db.select().from(settings).where(eq(settings.projectId, project.id)).get() ??
+    db.select().from(settings).where(eq(settings.id, 'global')).get();
+  let configOverrides: Partial<CleanupConfig> | undefined;
+  if (settingsRow) {
+    try {
+      const parsedCfg = cleanupConfigSchema.safeParse(JSON.parse(settingsRow.configJson));
+      if (parsedCfg.success) {
+        configOverrides = parsedCfg.data;
+      }
+    } catch {
+      // ignore malformed stored settings JSON
+    }
+  }
+
   const env = getEnv();
   const result = applySafeFixes({
     projectPath: project.path,
@@ -88,6 +104,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     approvedIds: parsed.data.findingIds,
     branchName: parsed.data.branchName,
     baseline,
+    configOverrides,
     allowUnverified: parsed.data.allowUnverified,
   });
 

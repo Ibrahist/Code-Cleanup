@@ -1,11 +1,8 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { DEFAULT_CONFIG, loadCleanupConfig, resolveSafeProjectPath } from '@code-cleanup/scanner';
+import { DEFAULT_CONFIG, loadCleanupConfig } from '@code-cleanup/scanner';
 import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { isAuthorizedRequest } from '@/lib/auth';
 import { getDb } from '@/lib/db';
-import { getEnv } from '@/lib/env';
 import { validateRequestSecurity } from '@/lib/request-security';
 import { projects, settings } from '@/lib/schema';
 import { updateSettingsSchema } from '@/lib/zod-schemas';
@@ -59,7 +56,6 @@ export async function PUT(req: Request) {
   }
 
   const db = getDb();
-  const env = getEnv();
   const configJson = JSON.stringify(parsed.data.config, null, 2);
 
   if (parsed.data.projectId) {
@@ -74,13 +70,6 @@ export async function PUT(req: Request) {
     } else {
       db.insert(settings).values({ id: project.id, projectId: project.id, configJson }).run();
     }
-
-    // Also persist .cleanup.json into the project directory if path is within allowed root
-    const safePath = resolveSafeProjectPath(
-      project.path,
-      project.gitUrl ? undefined : env.resolvedAllowedRoot,
-    );
-    fs.writeFileSync(path.join(safePath, '.cleanup.json'), configJson + '\n', 'utf8');
 
     return NextResponse.json({ ok: true, projectId: project.id, config: parsed.data.config });
   }

@@ -2,13 +2,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { POST as postApply } from '../app/api/runs/[id]/apply/route';
+import { POST as postExplain } from '../app/api/explain/route';
 import { GET as getHealth } from '../app/api/health/route';
 import { POST as postProject, GET as getProjects } from '../app/api/projects/route';
-import { POST as postExplain } from '../app/api/explain/route';
 import { GET as getSettings, PUT as putSettings } from '../app/api/settings/route';
-import { resetDbForTests } from '../lib/db';
+import { getDb, resetDbForTests } from '../lib/db';
 import { getEnv, resetEnvCache } from '../lib/env';
 import { resetRateLimitsForTests } from '../lib/rate-limit';
+import { findings as findingsTable, runs as runsTable } from '../lib/schema';
+import { createUnifiedDiff, execCommand } from '@code-cleanup/scanner';
 
 let tmpRoot = '';
 
@@ -249,5 +252,112 @@ describe('API route handlers', () => {
       else process.env.AUTH_ALLOWED_USERS = prevAllowed;
       resetEnvCache();
     }
+  });
+
+  it('keeps project settings in DB without dirtying git tree and passes saved configOverrides on apply', async () => {
+    const repoDir = path.join(process.env.ALLOWED_SCAN_ROOT!, 'settings-apply-repo');
+    fs.mkdirSync(repoDir, { recursive: true });
+    execCommand('git', ['init', '-b', 'main'], { cwd: repoDir });
+    execCommand('git', ['config', 'core.autocrlf', 'false'], { cwd: repoDir });
+    execCommand('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir });
+    execCommand('git', ['config', 'user.name', 'Test User'], { cwd: repoDir });
+    fs.writeFileSync(
+      path.join(repoDir, 'package.json'),
+      JSON.stringify({ name: 'settings-apply', scripts: { test: 'node -e "process.exit(0)"' } }),
+      'utf8',
+    );
+    fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+    const before = 'const a = 1;\n';
+    const after = 'const a = 2;\n';
+    fs.writeFileSync(path.join(repoDir, 'src', 'a.js'), before, 'utf8');
+    fs.writeFileSync(path.join(repoDir, 'src', 'b.js'), before, 'utf8');
+    execCommand('git', ['add', '.'], { cwd: repoDir });
+    execCommand('git', ['commit', '-m', 'init'], { cwd: repoDir });
+
+    // Register project
+    const projRes = await postProject(
+      new Request('http://localhost/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'settings-apply', path: repoDir }),
+      }),
+    );
+    expect(projRes.status).toBe(201);
+    const { project } = (await projRes.json()) as { project: { id: string } };
+
+    // Read default settings, then save project settings with maxFilesPerCommit=1
+    const getRes = await getSettings(
+      new Request(`http://localhost/api/settings?projectId=${project.id}`),
+    );
+    const initial = (await getRes.json()) as { config: Record<string, unknown> };
+
+    const putRes = await putSettings(
+      new Request('http://localhost/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId: project.id,
+          config: { ...initial.config, maxFilesPerCommit: 1 },
+        }),
+      }),
+    );
+    expect(putRes.status).toBe(200);
+    // Must NOT write .cleanup.json into the git working tree
+    expect(fs.existsSync(path.join(repoDir, '.cleanup.json'))).toBe(false);
+
+    // Seed a completed run with 2 findings (2 files) so maxFilesPerCommit=1 from DB is exercised
+    const db = getDb();
+    const runId = 'run-settings-apply-1';
+    db.insert(runsTable)
+      .values({
+        id: runId,
+        projectId: project.id,
+        status: 'completed',
+        healthScore: 90,
+        startedAt: new Date().toISOString(),
+        finishedAt: new Date().toISOString(),
+      })
+      .run();
+
+    const diffA = createUnifiedDiff('src/a.js', before, after);
+    const diffB = createUnifiedDiff('src/b.js', before, after);
+    for (const [fid, file, diff] of [
+      ['f-a', 'src/a.js', diffA],
+      ['f-b', 'src/b.js', diffB],
+    ] as const) {
+      db.insert(findingsTable)
+        .values({
+          id: fid,
+          runId,
+          tool: 'eslint',
+          category: 'lint',
+          file,
+          line: 1,
+          rule: 'prefer-const',
+          message: 'test',
+          severity: 'warning',
+          bucket: 'SAFE',
+          autoFixable: true,
+          status: 'approved',
+          diff,
+        })
+        .run();
+    }
+
+    const applyRes = await postApply(
+      new Request(`http://localhost/api/runs/${runId}/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ findingIds: ['f-a', 'f-b'] }),
+      }),
+      { params: Promise.resolve({ id: runId }) },
+    );
+    expect(applyRes.status).toBe(200);
+    const applyBody = (await applyRes.json()) as {
+      result: { skippedIds: string[]; commits: Array<{ message: string }> };
+    };
+    // Saved DB setting maxFilesPerCommit=1 must be passed as configOverrides and enforced
+    expect(applyBody.result.skippedIds).toEqual(['f-a', 'f-b']);
+    expect(applyBody.result.commits[0]?.message).toContain('limit 1');
   });
 });
