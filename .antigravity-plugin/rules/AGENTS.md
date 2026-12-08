@@ -13,4 +13,4 @@
 7. **Never delete "unused" code without checking dynamic usage.** Verify `import()`, `require(variable)`, string lookups, public package exports, Next.js file-based routes, Express handlers, NestJS decorators, React `lazy()` components, and test fixtures. See `references/dead_code_pitfalls.md`. When unsure, report instead of deleting.
 8. **Stop if one commit touches more than ~30 files** (`maxFilesPerCommit` in `.cleanup.json`).
 
-Always invoke the shared scanner scripts via `node skill/code-cleanup/scripts/detect-stack.mjs`, `node skill/code-cleanup/scripts/check-clean-tree.mjs`, and `node skill/code-cleanup/scripts/run-scan.mjs`.
+Always invoke the bundled scanner scripts from this plugin's `skills/code-cleanup/scripts/` directory (`detect-stack.mjs`, `check-clean-tree.mjs`, and `run-scan.mjs`).

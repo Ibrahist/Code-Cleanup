@@ -1,9 +1,18 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const d = tempDirs.pop();
+    if (d) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
 
 describe('multi-agent plugin packs and skill validation', () => {
   it('passes sync-plugins.mjs --check across all nine packs', () => {
@@ -42,5 +51,47 @@ describe('multi-agent plugin packs and skill validation', () => {
       );
       expect(out).toContain('Usage:');
     }
+  });
+
+  it('runs detect-stack, check-clean-tree, and run-scan from a copied skill in a clean unrelated project', () => {
+    const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-standalone-'));
+    tempDirs.push(isolated);
+
+    const copiedSkill = path.join(isolated, 'installed-skill');
+    fs.cpSync(path.join(ROOT, 'skill', 'code-cleanup'), copiedSkill, { recursive: true });
+
+    const unrelatedProject = path.join(isolated, 'unrelated-app');
+    fs.mkdirSync(unrelatedProject, { recursive: true });
+    fs.writeFileSync(
+      path.join(unrelatedProject, 'package.json'),
+      JSON.stringify({ name: 'unrelated-app' }),
+      'utf8',
+    );
+    fs.writeFileSync(path.join(unrelatedProject, 'index.js'), 'const a = 1;\nconsole.log(a);\n', 'utf8');
+
+    const detectRes = spawnSync(
+      process.execPath,
+      [path.join(copiedSkill, 'scripts', 'detect-stack.mjs'), '--project', unrelatedProject],
+      { cwd: unrelatedProject, encoding: 'utf8', timeout: 15_000 },
+    );
+    expect(detectRes.status, detectRes.stderr).toBe(0);
+    const stack = JSON.parse(detectRes.stdout) as { languages: string[] };
+    expect(stack.languages).toContain('javascript');
+
+    const scanRes = spawnSync(
+      process.execPath,
+      [
+        path.join(copiedSkill, 'scripts', 'run-scan.mjs'),
+        '--project',
+        unrelatedProject,
+        '--dry-run',
+        '--skip-baseline',
+        '--json',
+      ],
+      { cwd: unrelatedProject, encoding: 'utf8', timeout: 20_000 },
+    );
+    expect(scanRes.status, scanRes.stderr).toBe(0);
+    const scanOut = JSON.parse(scanRes.stdout) as { scan: { health: { score: number } } };
+    expect(scanOut.scan.health.score).toBeGreaterThanOrEqual(0);
   });
 });

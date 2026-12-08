@@ -22,11 +22,13 @@ Audit and clean repositories using real deterministic tools (`eslint`, `prettier
 
 ## Workflow
 
+Run the bundled scripts shipped in this skill's `scripts/` directory (resolve paths relative to the installed skill directory):
+
 1. **Detect Stack**
    Run:
 
    ```bash
-   node skill/code-cleanup/scripts/detect-stack.mjs --project .
+   node ${CLAUDE_PLUGIN_ROOT}/skills/code-cleanup/scripts/detect-stack.mjs --project .
    ```
 
    Confirm detected languages, package manager, test/build commands, and installed tools.
@@ -35,7 +37,7 @@ Audit and clean repositories using real deterministic tools (`eslint`, `prettier
    Run:
 
    ```bash
-   node skill/code-cleanup/scripts/check-clean-tree.mjs --project .
+   node ${CLAUDE_PLUGIN_ROOT}/skills/code-cleanup/scripts/check-clean-tree.mjs --project .
    ```
 
    If `isClean` is false (and you are not doing `--dry-run`), stop and ask the user to commit or stash first. Otherwise create/checkout `cleanup/YYYY-MM-DD`.
@@ -44,7 +46,7 @@ Audit and clean repositories using real deterministic tools (`eslint`, `prettier
    Run:
 
    ```bash
-   node skill/code-cleanup/scripts/run-scan.mjs --project . --dry-run
+   node ${CLAUDE_PLUGIN_ROOT}/skills/code-cleanup/scripts/run-scan.mjs --project . --dry-run
    ```
 
    Add `--json` for machine-readable output or `--report CLEANUP_REPORT.md` to write the report.

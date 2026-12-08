@@ -39,8 +39,43 @@ function buildGeneratedFiles() {
 
   const refs = {};
   const refDir = path.join(ROOT, 'skill', 'code-cleanup', 'references');
-  for (const file of fs.readdirSync(refDir)) {
+  for (const file of fs.readdirSync(refDir).sort()) {
     refs[file] = readText(path.posix.join('skill/code-cleanup/references', file));
+  }
+
+  const scripts = {};
+  const scriptsDir = path.join(ROOT, 'skill', 'code-cleanup', 'scripts');
+  for (const file of fs.readdirSync(scriptsDir).sort()) {
+    if (file.endsWith('.mjs')) {
+      scripts[file] = readText(path.posix.join('skill/code-cleanup/scripts', file));
+    }
+  }
+
+  // Bundle compiled zero-dependency @code-cleanup/scanner ESM modules into skill + every pack
+  const scannerDistDir = path.join(ROOT, 'packages', 'scanner', 'dist');
+  const bundledScannerDir = path.join(scriptsDir, 'scanner');
+  const scannerBundleFiles = {};
+  if (fs.existsSync(path.join(scannerDistDir, 'index.js'))) {
+    scannerBundleFiles['package.json'] = JSON.stringify({ type: 'module' }, null, 2) + '\n';
+    for (const file of fs.readdirSync(scannerDistDir).sort()) {
+      if (file.endsWith('.js')) {
+        scannerBundleFiles[file] = fs
+          .readFileSync(path.join(scannerDistDir, file), 'utf8')
+          .replace(/\r\n/g, '\n');
+      }
+    }
+  } else if (fs.existsSync(path.join(bundledScannerDir, 'index.js'))) {
+    for (const file of fs.readdirSync(bundledScannerDir).sort()) {
+      if (file.endsWith('.js') || file === 'package.json') {
+        scannerBundleFiles[file] = fs
+          .readFileSync(path.join(bundledScannerDir, file), 'utf8')
+          .replace(/\r\n/g, '\n');
+      }
+    }
+  } else {
+    throw new Error(
+      'packages/scanner/dist/index.js not found. Build @code-cleanup/scanner before running sync-plugins.mjs.',
+    );
   }
 
   const out = new Map();
@@ -48,31 +83,42 @@ function buildGeneratedFiles() {
     out.set(relPath.replace(/\\/g, '/'), content.replace(/\r\n/g, '\n'));
   };
 
-  const scanSkillMd = [
-    '---',
-    'name: code-cleanup-scan',
-    'description: Read-only Code Cleanup scan (--dry-run). Detects stack, runs linters/formatters/dead-code/duplication tools, triages findings, and writes CLEANUP_REPORT.md without editing files.',
-    '---',
-    '',
-    '<!-- generated, do not edit -->',
-    '',
-    '# Code Cleanup Scan (Read-Only)',
-    '',
-    'Run the deterministic Code Cleanup audit in `--dry-run` mode without modifying any files.',
-    '',
-    hardRules,
-    '',
-    '## Commands',
-    '',
-    '```bash',
-    'node skill/code-cleanup/scripts/detect-stack.mjs --project .',
-    'node skill/code-cleanup/scripts/check-clean-tree.mjs --project .',
-    'node skill/code-cleanup/scripts/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md',
-    '```',
-    '',
-  ].join('\n');
+  for (const [bundleFile, bundleContent] of Object.entries(scannerBundleFiles)) {
+    addFile(`skill/code-cleanup/scripts/scanner/${bundleFile}`, bundleContent);
+  }
 
-  const fullCommandMd = (extraFrontmatter = []) =>
+  const rewriteScriptPrefix = (md, scriptPrefix) =>
+    md
+      .replace(/node scripts\/detect-stack\.mjs/g, `node ${scriptPrefix}/detect-stack.mjs`)
+      .replace(/node scripts\/check-clean-tree\.mjs/g, `node ${scriptPrefix}/check-clean-tree.mjs`)
+      .replace(/node scripts\/run-scan\.mjs/g, `node ${scriptPrefix}/run-scan.mjs`);
+
+  const makeScanSkillMd = (scriptPrefix) =>
+    [
+      '---',
+      'name: code-cleanup-scan',
+      'description: Read-only Code Cleanup scan (--dry-run). Detects stack, runs linters/formatters/dead-code/duplication tools, triages findings, and writes CLEANUP_REPORT.md without editing files.',
+      '---',
+      '',
+      '<!-- generated, do not edit -->',
+      '',
+      '# Code Cleanup Scan (Read-Only)',
+      '',
+      'Run the deterministic Code Cleanup audit in `--dry-run` mode without modifying any files.',
+      '',
+      hardRules,
+      '',
+      '## Commands',
+      '',
+      '```bash',
+      `node ${scriptPrefix}/detect-stack.mjs --project .`,
+      `node ${scriptPrefix}/check-clean-tree.mjs --project .`,
+      `node ${scriptPrefix}/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md`,
+      '```',
+      '',
+    ].join('\n');
+
+  const fullCommandMd = (extraFrontmatter = [], scriptPrefix = 'skills/code-cleanup/scripts') =>
     [
       '---',
       ...extraFrontmatter,
@@ -81,11 +127,11 @@ function buildGeneratedFiles() {
       '',
       '<!-- generated, do not edit -->',
       '',
-      skillBody,
+      rewriteScriptPrefix(skillBody, scriptPrefix),
       '',
     ].join('\n');
 
-  const scanCommandMd = (extraFrontmatter = []) =>
+  const scanCommandMd = (extraFrontmatter = [], scriptPrefix = 'skills/code-cleanup/scripts') =>
     [
       '---',
       ...extraFrontmatter,
@@ -102,17 +148,30 @@ function buildGeneratedFiles() {
       '',
       '## Execution',
       '',
-      '1. `node skill/code-cleanup/scripts/detect-stack.mjs --project .`',
-      '2. `node skill/code-cleanup/scripts/check-clean-tree.mjs --project .`',
-      '3. `node skill/code-cleanup/scripts/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md`',
+      `1. \`node ${scriptPrefix}/detect-stack.mjs --project .\``,
+      `2. \`node ${scriptPrefix}/check-clean-tree.mjs --project .\``,
+      `3. \`node ${scriptPrefix}/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md\``,
       '',
     ].join('\n');
 
-  const syncSkillCopy = (packRoot) => {
-    addFile(`${packRoot}/skills/code-cleanup/SKILL.md`, skillMd);
-    addFile(`${packRoot}/skills/code-cleanup-scan/SKILL.md`, scanSkillMd);
+  const syncSkillCopy = (
+    packRoot,
+    { skillScriptPrefix = 'scripts', scanScriptPrefix = '../code-cleanup/scripts' } = {},
+  ) => {
+    const prefix = packRoot ? `${packRoot}/` : '';
+    addFile(
+      `${prefix}skills/code-cleanup/SKILL.md`,
+      rewriteScriptPrefix(skillMd, skillScriptPrefix),
+    );
+    addFile(`${prefix}skills/code-cleanup-scan/SKILL.md`, makeScanSkillMd(scanScriptPrefix));
     for (const [refName, refContent] of Object.entries(refs)) {
-      addFile(`${packRoot}/skills/code-cleanup/references/${refName}`, refContent);
+      addFile(`${prefix}skills/code-cleanup/references/${refName}`, refContent);
+    }
+    for (const [scriptName, scriptContent] of Object.entries(scripts)) {
+      addFile(`${prefix}skills/code-cleanup/scripts/${scriptName}`, scriptContent);
+    }
+    for (const [bundleFile, bundleContent] of Object.entries(scannerBundleFiles)) {
+      addFile(`${prefix}skills/code-cleanup/scripts/scanner/${bundleFile}`, bundleContent);
     }
   };
 
@@ -163,7 +222,7 @@ function buildGeneratedFiles() {
   syncSkillCopy('.antigravity-plugin');
   addFile(
     '.antigravity-plugin/rules/AGENTS.md',
-    `<!-- generated, do not edit -->\n\n# Code Cleanup Rules\n\n${hardRules}\n\nAlways invoke the shared scanner scripts via \`node skill/code-cleanup/scripts/detect-stack.mjs\`, \`node skill/code-cleanup/scripts/check-clean-tree.mjs\`, and \`node skill/code-cleanup/scripts/run-scan.mjs\`.\n`,
+    `<!-- generated, do not edit -->\n\n# Code Cleanup Rules\n\n${hardRules}\n\nAlways invoke the bundled scanner scripts from this plugin's \`skills/code-cleanup/scripts/\` directory (\`detect-stack.mjs\`, \`check-clean-tree.mjs\`, and \`run-scan.mjs\`).\n`,
   );
   addFile('.antigravity-plugin/agents/code-cleanup.md', fullCommandMd(['name: code-cleanup']));
   addFile(
@@ -223,11 +282,18 @@ function buildGeneratedFiles() {
       2,
     ) + '\n',
   );
-  syncSkillCopy('.claude-plugin');
-  addFile('.claude-plugin/commands/code-cleanup.md', fullCommandMd(['name: code-cleanup']));
+  const claudeScriptPrefix = '${CLAUDE_PLUGIN_ROOT}/skills/code-cleanup/scripts';
+  syncSkillCopy('.claude-plugin', {
+    skillScriptPrefix: claudeScriptPrefix,
+    scanScriptPrefix: claudeScriptPrefix,
+  });
+  addFile(
+    '.claude-plugin/commands/code-cleanup.md',
+    fullCommandMd(['name: code-cleanup'], claudeScriptPrefix),
+  );
   addFile(
     '.claude-plugin/commands/code-cleanup-scan.md',
-    scanCommandMd(['name: code-cleanup-scan']),
+    scanCommandMd(['name: code-cleanup-scan'], claudeScriptPrefix),
   );
   addFile(
     '.claude-plugin/README.md',
@@ -498,7 +564,7 @@ function buildGeneratedFiles() {
       '',
       '<!-- generated, do not edit -->',
       '',
-      skillBody,
+      rewriteScriptPrefix(skillBody, 'skills/code-cleanup/scripts'),
       '',
     ].join('\n'),
   );
@@ -506,12 +572,15 @@ function buildGeneratedFiles() {
     '.opencode/plugins/code-cleanup.ts',
     [
       '// generated, do not edit',
+      "import path from 'node:path';",
+      '',
       `export const PLUGIN_NAME = '${cfg.name}';`,
       `export const PLUGIN_VERSION = '${version}';`,
+      "const RUN_SCAN_SCRIPT = path.resolve(import.meta.dirname, '../skills/code-cleanup/scripts/run-scan.mjs');",
       '',
       'export const CODE_CLEANUP_COMMANDS = {',
-      "  full: 'node skill/code-cleanup/scripts/run-scan.mjs --project . --apply-safe --report CLEANUP_REPORT.md',",
-      "  scan: 'node skill/code-cleanup/scripts/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md',",
+      '  full: `node "${RUN_SCAN_SCRIPT}" --project . --apply-safe --report CLEANUP_REPORT.md`,',
+      '  scan: `node "${RUN_SCAN_SCRIPT}" --project . --dry-run --report CLEANUP_REPORT.md`,',
       '} as const;',
       '',
       'export default function codeCleanupPlugin() {',

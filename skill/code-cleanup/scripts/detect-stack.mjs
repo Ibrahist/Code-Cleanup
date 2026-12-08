@@ -4,6 +4,10 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 async function loadScanner() {
+  const bundled = path.resolve(import.meta.dirname, './scanner/index.js');
+  if (fs.existsSync(bundled)) {
+    return await import(pathToFileURL(bundled).href);
+  }
   try {
     return await import('@code-cleanup/scanner');
   } catch {
@@ -12,7 +16,7 @@ async function loadScanner() {
       return await import(pathToFileURL(localDist).href);
     }
     throw new Error(
-      'Unable to load @code-cleanup/scanner. Run "pnpm --filter @code-cleanup/scanner build" first.',
+      'Unable to load @code-cleanup/scanner. Run "pnpm --filter @code-cleanup/scanner build && pnpm sync:plugins" first.',
     );
   }
 }

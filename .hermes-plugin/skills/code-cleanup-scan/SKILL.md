@@ -23,7 +23,7 @@ Run the deterministic Code Cleanup audit in `--dry-run` mode without modifying a
 ## Commands
 
 ```bash
-node skill/code-cleanup/scripts/detect-stack.mjs --project .
-node skill/code-cleanup/scripts/check-clean-tree.mjs --project .
-node skill/code-cleanup/scripts/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md
+node ../code-cleanup/scripts/detect-stack.mjs --project .
+node ../code-cleanup/scripts/check-clean-tree.mjs --project .
+node ../code-cleanup/scripts/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md
 ```

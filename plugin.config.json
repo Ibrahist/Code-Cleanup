@@ -27,13 +27,13 @@
       "name": "code-cleanup",
       "description": "Run the full Code Cleanup workflow (detect, branch, baseline, scan, triage, safe fixes, verify, report).",
       "mode": "full",
-      "script": "node skill/code-cleanup/scripts/run-scan.mjs --project . --apply-safe --report CLEANUP_REPORT.md"
+      "script": "node scripts/run-scan.mjs --project . --apply-safe --report CLEANUP_REPORT.md"
     },
     {
       "name": "code-cleanup-scan",
       "description": "Read-only Code Cleanup scan (--dry-run): detect stack, run tools, triage findings, and generate report without editing files.",
       "mode": "dry-run",
-      "script": "node skill/code-cleanup/scripts/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md"
+      "script": "node scripts/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md"
     }
   ]
 }

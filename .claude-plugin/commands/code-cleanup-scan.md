@@ -22,6 +22,6 @@ Never edit files during this command. Only inspect, run deterministic tools, and
 
 ## Execution
 
-1. `node skill/code-cleanup/scripts/detect-stack.mjs --project .`
-2. `node skill/code-cleanup/scripts/check-clean-tree.mjs --project .`
-3. `node skill/code-cleanup/scripts/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md`
+1. `node ${CLAUDE_PLUGIN_ROOT}/skills/code-cleanup/scripts/detect-stack.mjs --project .`
+2. `node ${CLAUDE_PLUGIN_ROOT}/skills/code-cleanup/scripts/check-clean-tree.mjs --project .`
+3. `node ${CLAUDE_PLUGIN_ROOT}/skills/code-cleanup/scripts/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md`

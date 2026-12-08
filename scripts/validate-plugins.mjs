@@ -73,6 +73,8 @@ function validateSkillFolder() {
     'scripts/detect-stack.mjs',
     'scripts/check-clean-tree.mjs',
     'scripts/run-scan.mjs',
+    'scripts/scanner/index.js',
+    'scripts/scanner/package.json',
   ];
   for (const ref of refs) {
     const target = path.join(ROOT, 'skill', 'code-cleanup', ref);
@@ -144,6 +146,16 @@ function main() {
     if (!fs.existsSync(scanSkill)) {
       errors.push(`Missing skills/code-cleanup-scan/SKILL.md in ${pack.dir}`);
     }
+    for (const reqScript of [
+      'skills/code-cleanup/scripts/detect-stack.mjs',
+      'skills/code-cleanup/scripts/check-clean-tree.mjs',
+      'skills/code-cleanup/scripts/run-scan.mjs',
+      'skills/code-cleanup/scripts/scanner/index.js',
+    ]) {
+      if (!fs.existsSync(path.join(packDir, reqScript))) {
+        errors.push(`Missing bundled script ${reqScript} in ${pack.dir}`);
+      }
+    }
 
     // Check Claude marketplace.json if present
     if (pack.dir === '.claude-plugin') {
@@ -179,13 +191,18 @@ function main() {
       }
     }
 
-    // Scan files inside pack for forbidden secrets or local paths & verify shared scripts are referenced
+    // Scan files inside pack for forbidden secrets/local paths, broken repo-only paths, and verify bundled script refs
     const files = collectFiles(packDir);
     let hasScriptRef = false;
     for (const file of files) {
       const text = fs.readFileSync(file, 'utf8');
-      if (text.includes('node skill/code-cleanup/scripts/')) {
+      if (text.includes('run-scan.mjs') || text.includes('detect-stack.mjs')) {
         hasScriptRef = true;
+      }
+      if (text.includes('node skill/code-cleanup/scripts/')) {
+        errors.push(
+          `Hardcoded monorepo-only script path found in ${path.relative(ROOT, file)}`,
+        );
       }
       for (const pat of FORBIDDEN_PATTERNS) {
         if (pat.test(text)) {
@@ -194,7 +211,7 @@ function main() {
       }
     }
     if (!hasScriptRef) {
-      errors.push(`${pack.dir} does not reference shared skill/code-cleanup/scripts/*.mjs`);
+      errors.push(`${pack.dir} does not reference bundled cleanup scripts`);
     }
   }
 

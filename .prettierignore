@@ -8,6 +8,7 @@ test-results
 pnpm-lock.yaml
 samples
 fixtures
+skill/code-cleanup/scripts/scanner
 .antigravity-plugin
 .claude-plugin
 .codex-plugin
