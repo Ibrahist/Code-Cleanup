@@ -7,15 +7,34 @@ function makeFindingId(
   tool: ToolName,
   file: string,
   line: number | null,
+  column: number | null,
   rule: string,
   message: string,
+  occurrence = 0,
 ): string {
+  const suffix = occurrence > 0 ? `#${occurrence}` : '';
   const hash = crypto
     .createHash('sha1')
-    .update(`${tool}|${file}|${line ?? 0}|${rule}|${message}`)
+    .update(`${tool}|${file}|${line ?? 0}|${column ?? 0}|${rule}|${message}${suffix}`)
     .digest('hex')
     .slice(0, 12);
   return `${tool}-${hash}`;
+}
+
+export function deduplicateFindingIds(findings: Finding[]): Finding[] {
+  const seen = new Map<string, number>();
+  return findings.map((f) => {
+    const baseKey = `${f.tool}|${f.file}|${f.line ?? 0}|${f.column ?? 0}|${f.rule}|${f.message}`;
+    const count = seen.get(baseKey) ?? 0;
+    seen.set(baseKey, count + 1);
+    if (count === 0) {
+      return f;
+    }
+    return {
+      ...f,
+      id: makeFindingId(f.tool, f.file, f.line, f.column ?? null, f.rule, f.message, count),
+    };
+  });
 }
 
 export function toRelativeFile(projectPath: string, filePath: string): string {
@@ -93,7 +112,7 @@ export function normalizeEslintOutput(
       }
 
       findings.push({
-        id: makeFindingId('eslint', rel, msg.line ?? null, rule, msg.message),
+        id: makeFindingId('eslint', rel, msg.line ?? null, msg.column ?? null, rule, msg.message),
         tool: 'eslint',
         category,
         file: rel,
@@ -109,7 +128,7 @@ export function normalizeEslintOutput(
       });
     }
   }
-  return findings;
+  return deduplicateFindingIds(findings);
 }
 
 export function normalizePrettierOutput(
@@ -125,7 +144,7 @@ export function normalizePrettierOutput(
     const rule = 'prettier/format';
     const message = 'File formatting differs from Prettier configuration';
     findings.push({
-      id: makeFindingId('prettier', rel, 1, rule, message),
+      id: makeFindingId('prettier', rel, 1, null, rule, message),
       tool: 'prettier',
       category: 'formatting',
       file: rel,
@@ -139,7 +158,7 @@ export function normalizePrettierOutput(
       diff: fileDiffs.get(rel),
     });
   }
-  return findings;
+  return deduplicateFindingIds(findings);
 }
 
 interface KnipIssueSymbol {
@@ -176,7 +195,7 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
     const rel = toRelativeFile(projectPath, unusedFile);
     const message = `Potentially unused file: ${rel}`;
     findings.push({
-      id: makeFindingId('knip', rel, null, 'knip/unused-file', message),
+      id: makeFindingId('knip', rel, null, null, 'knip/unused-file', message),
       tool: 'knip',
       category: 'dead-code',
       file: rel,
@@ -195,7 +214,7 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
     for (const exp of entry.exports ?? []) {
       const message = `Unused export "${exp.name}"`;
       findings.push({
-        id: makeFindingId('knip', rel, exp.line ?? null, 'knip/unused-export', message),
+        id: makeFindingId('knip', rel, exp.line ?? null, exp.col ?? null, 'knip/unused-export', message),
         tool: 'knip',
         category: 'dead-code',
         file: rel,
@@ -212,7 +231,7 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
     for (const typ of entry.types ?? []) {
       const message = `Unused exported type "${typ.name}"`;
       findings.push({
-        id: makeFindingId('knip', rel, typ.line ?? null, 'knip/unused-type', message),
+        id: makeFindingId('knip', rel, typ.line ?? null, typ.col ?? null, 'knip/unused-type', message),
         tool: 'knip',
         category: 'dead-code',
         file: rel,
@@ -229,7 +248,7 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
     for (const dep of entry.dependencies ?? []) {
       const message = `Unused dependency "${dep.name}"`;
       findings.push({
-        id: makeFindingId('knip', rel, dep.line ?? null, 'knip/unused-dependency', message),
+        id: makeFindingId('knip', rel, dep.line ?? null, null, 'knip/unused-dependency', message),
         tool: 'knip',
         category: 'unused-dependencies',
         file: rel,
@@ -243,7 +262,7 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
       });
     }
   }
-  return findings;
+  return deduplicateFindingIds(findings);
 }
 
 interface DepcheckOutput {
@@ -266,7 +285,7 @@ export function normalizeDepcheckOutput(projectPath: string, rawJson: string): F
   for (const dep of parsed.dependencies ?? []) {
     const message = `Unused dependency "${dep}" in package.json`;
     findings.push({
-      id: makeFindingId('depcheck', pkgFile, 1, 'depcheck/unused-dependency', message),
+      id: makeFindingId('depcheck', pkgFile, 1, null, 'depcheck/unused-dependency', message),
       tool: 'depcheck',
       category: 'unused-dependencies',
       file: pkgFile,
@@ -283,7 +302,7 @@ export function normalizeDepcheckOutput(projectPath: string, rawJson: string): F
   for (const dep of parsed.devDependencies ?? []) {
     const message = `Unused devDependency "${dep}" in package.json`;
     findings.push({
-      id: makeFindingId('depcheck', pkgFile, 1, 'depcheck/unused-dev-dependency', message),
+      id: makeFindingId('depcheck', pkgFile, 1, null, 'depcheck/unused-dev-dependency', message),
       tool: 'depcheck',
       category: 'unused-dependencies',
       file: pkgFile,
@@ -297,7 +316,7 @@ export function normalizeDepcheckOutput(projectPath: string, rawJson: string): F
     });
   }
 
-  return findings;
+  return deduplicateFindingIds(findings);
 }
 
 export function normalizeMadgeOutput(projectPath: string, rawJson: string): Finding[] {
@@ -310,24 +329,26 @@ export function normalizeMadgeOutput(projectPath: string, rawJson: string): Find
   }
   if (!Array.isArray(cycles)) return [];
 
-  return cycles.map((cycle) => {
-    const first = toRelativeFile(projectPath, cycle[0] ?? 'unknown');
-    const chain = cycle.map((c) => toRelativeFile(projectPath, c)).join(' -> ');
-    const message = `Circular dependency detected: ${chain}`;
-    return {
-      id: makeFindingId('madge', first, 1, 'madge/circular-dependency', message),
-      tool: 'madge',
-      category: 'architecture',
-      file: first,
-      line: 1,
-      rule: 'madge/circular-dependency',
-      message,
-      severity: 'warning',
-      bucket: 'REPORT_ONLY',
-      autoFixable: false,
-      status: 'pending',
-    };
-  });
+  return deduplicateFindingIds(
+    cycles.map((cycle) => {
+      const first = toRelativeFile(projectPath, cycle[0] ?? 'unknown');
+      const chain = cycle.map((c) => toRelativeFile(projectPath, c)).join(' -> ');
+      const message = `Circular dependency detected: ${chain}`;
+      return {
+        id: makeFindingId('madge', first, 1, null, 'madge/circular-dependency', message),
+        tool: 'madge',
+        category: 'architecture',
+        file: first,
+        line: 1,
+        rule: 'madge/circular-dependency',
+        message,
+        severity: 'warning',
+        bucket: 'REPORT_ONLY',
+        autoFixable: false,
+        status: 'pending',
+      };
+    }),
+  );
 }
 
 const TSC_LINE_RE = /^(.+?)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/;
@@ -344,7 +365,7 @@ export function normalizeTscOutput(projectPath: string, rawText: string): Findin
     const lineNum = Number.parseInt(lineStr, 10);
     const colNum = colStr ? Number.parseInt(colStr, 10) : null;
     findings.push({
-      id: makeFindingId('tsc', rel, lineNum, code, msg),
+      id: makeFindingId('tsc', rel, lineNum, colNum, code, msg),
       tool: 'tsc',
       category: 'types',
       file: rel,
@@ -358,7 +379,7 @@ export function normalizeTscOutput(projectPath: string, rawText: string): Findin
       status: 'pending',
     });
   }
-  return findings;
+  return deduplicateFindingIds(findings);
 }
 
 interface JscpdClone {
@@ -389,7 +410,7 @@ export function normalizeJscpdOutput(projectPath: string, rawJson: string): Find
     const lineB = dup.secondFile?.startLoc?.line ?? 1;
     const message = `Duplicated block (${dup.lines ?? '?'} lines, ${dup.tokens ?? '?'} tokens) also found in ${fileB}:${lineB}`;
     findings.push({
-      id: makeFindingId('jscpd', fileA, lineA, 'jscpd/duplication', message),
+      id: makeFindingId('jscpd', fileA, lineA, null, 'jscpd/duplication', message),
       tool: 'jscpd',
       category: 'duplication',
       file: fileA,
@@ -402,7 +423,7 @@ export function normalizeJscpdOutput(projectPath: string, rawJson: string): Find
       status: 'pending',
     });
   }
-  return findings;
+  return deduplicateFindingIds(findings);
 }
 
 interface RuffEntry {
@@ -422,51 +443,56 @@ export function normalizeRuffOutput(projectPath: string, rawJson: string): Findi
     return [];
   }
   if (!Array.isArray(parsed)) return [];
-  return parsed.map((item) => {
-    const rel = toRelativeFile(projectPath, item.filename ?? 'unknown');
-    const line = item.location?.row ?? null;
-    const rule = item.code ?? 'ruff';
-    const message = item.message ?? 'Ruff lint finding';
-    const safeFix = item.fix?.applicability === 'safe';
-    return {
-      id: makeFindingId('ruff', rel, line, rule, message),
-      tool: 'ruff',
-      category: safeFix ? 'lint-imports' : 'lint',
-      file: rel,
-      line,
-      column: item.location?.column ?? null,
-      rule,
-      message,
-      severity: 'warning',
-      bucket: safeFix ? 'SAFE' : 'REVIEW',
-      autoFixable: Boolean(item.fix),
-      status: 'pending',
-    };
-  });
+  return deduplicateFindingIds(
+    parsed.map((item) => {
+      const rel = toRelativeFile(projectPath, item.filename ?? 'unknown');
+      const line = item.location?.row ?? null;
+      const column = item.location?.column ?? null;
+      const rule = item.code ?? 'ruff';
+      const message = item.message ?? 'Ruff lint finding';
+      const safeFix = item.fix?.applicability === 'safe';
+      return {
+        id: makeFindingId('ruff', rel, line, column, rule, message),
+        tool: 'ruff',
+        category: safeFix ? 'lint-imports' : 'lint',
+        file: rel,
+        line,
+        column,
+        rule,
+        message,
+        severity: 'warning',
+        bucket: safeFix ? 'SAFE' : 'REVIEW',
+        autoFixable: Boolean(item.fix),
+        status: 'pending',
+      };
+    }),
+  );
 }
 
 export function normalizeGofmtOutput(projectPath: string, stdout: string): Finding[] {
-  return stdout
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((file) => {
-      const rel = toRelativeFile(projectPath, file);
-      const message = 'Go file formatting differs from gofmt';
-      return {
-        id: makeFindingId('gofmt', rel, 1, 'gofmt/format', message),
-        tool: 'gofmt',
-        category: 'formatting',
-        file: rel,
-        line: 1,
-        rule: 'gofmt/format',
-        message,
-        severity: 'info',
-        bucket: 'SAFE',
-        autoFixable: true,
-        status: 'pending',
-      };
-    });
+  return deduplicateFindingIds(
+    stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((file) => {
+        const rel = toRelativeFile(projectPath, file);
+        const message = 'Go file formatting differs from gofmt';
+        return {
+          id: makeFindingId('gofmt', rel, 1, null, 'gofmt/format', message),
+          tool: 'gofmt',
+          category: 'formatting',
+          file: rel,
+          line: 1,
+          rule: 'gofmt/format',
+          message,
+          severity: 'info',
+          bucket: 'SAFE',
+          autoFixable: true,
+          status: 'pending',
+        };
+      }),
+  );
 }
 
 interface GolangciIssue {
@@ -479,26 +505,29 @@ export function normalizeGolangciOutput(projectPath: string, rawJson: string): F
   if (!rawJson.trim()) return [];
   try {
     const parsed = JSON.parse(rawJson) as { Issues?: GolangciIssue[] };
-    return (parsed.Issues ?? []).map((issue) => {
-      const rel = toRelativeFile(projectPath, issue.Pos?.Filename ?? 'unknown');
-      const line = issue.Pos?.Line ?? null;
-      const rule = issue.FromLinter ?? 'golangci-lint';
-      const message = issue.Text ?? 'Go lint finding';
-      return {
-        id: makeFindingId('golangci-lint', rel, line, rule, message),
-        tool: 'golangci-lint',
-        category: 'lint',
-        file: rel,
-        line,
-        column: issue.Pos?.Column ?? null,
-        rule,
-        message,
-        severity: 'warning',
-        bucket: 'REVIEW',
-        autoFixable: false,
-        status: 'pending',
-      };
-    });
+    return deduplicateFindingIds(
+      (parsed.Issues ?? []).map((issue) => {
+        const rel = toRelativeFile(projectPath, issue.Pos?.Filename ?? 'unknown');
+        const line = issue.Pos?.Line ?? null;
+        const column = issue.Pos?.Column ?? null;
+        const rule = issue.FromLinter ?? 'golangci-lint';
+        const message = issue.Text ?? 'Go lint finding';
+        return {
+          id: makeFindingId('golangci-lint', rel, line, column, rule, message),
+          tool: 'golangci-lint',
+          category: 'lint',
+          file: rel,
+          line,
+          column,
+          rule,
+          message,
+          severity: 'warning',
+          bucket: 'REVIEW',
+          autoFixable: false,
+          status: 'pending',
+        };
+      }),
+    );
   } catch {
     return [];
   }
@@ -552,5 +581,5 @@ export function normalizeFindings(params: {
   if (params.golangciJson) {
     all.push(...normalizeGolangciOutput(params.projectPath, params.golangciJson));
   }
-  return all;
+  return deduplicateFindingIds(all);
 }

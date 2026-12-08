@@ -150,4 +150,53 @@ if (!!greeting) {
       expect(f.diff).toBeTruthy();
     }
   });
+
+  it('produces unique finding IDs for two identical ESLint messages on the same line', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-eslint-dup-line-'));
+    tempDirs.push(dir);
+
+    execCommand('git', ['init', '-b', 'main'], { cwd: dir });
+    execCommand('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    execCommand('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'dup-line-fixture', type: 'module' }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(dir, 'eslint.config.mjs'),
+      `export default [{ rules: { 'no-undef': 'error' } }];\n`,
+      'utf8',
+    );
+    fs.writeFileSync(path.join(dir, 'index.js'), 'q + q;\n', 'utf8');
+    linkRealBin(dir, 'eslint', REAL_ESLINT_BIN);
+
+    const result = await runScan({
+      projectPath: dir,
+      dryRun: true,
+      runBaseline: false,
+      configOverrides: {
+        tools: {
+          eslint: true,
+          prettier: false,
+          knip: false,
+          depcheck: false,
+          madge: false,
+          tsc: false,
+          jscpd: false,
+          ruff: false,
+          gofmt: false,
+          'golangci-lint': false,
+          'cargo-fmt': false,
+          'cargo-clippy': false,
+        },
+      },
+    });
+
+    const noUndef = result.findings.filter((f) => f.tool === 'eslint' && f.rule === 'no-undef');
+    expect(noUndef.length).toBe(2);
+    expect(noUndef[0]!.id).not.toBe(noUndef[1]!.id);
+    expect(noUndef[0]!.column).not.toBe(noUndef[1]!.column);
+  });
 });

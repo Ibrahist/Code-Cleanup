@@ -12,6 +12,7 @@ import { detectStack } from './detect-stack.js';
 import { createUnifiedDiff } from './diff.js';
 import { execCommand, resolveJsToolCommand } from './exec.js';
 import {
+  deduplicateFindingIds,
   normalizeDepcheckOutput,
   normalizeEslintOutput,
   normalizeGofmtOutput,
@@ -515,7 +516,8 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
   }
 
   emit(options.onProgress, 'triage', 'Triaging findings into SAFE / REVIEW / REPORT_ONLY', 90);
-  const filtered = rawFindings.filter((f) => config.ruleOverrides[f.rule] !== 'off');
+  const uniqueRaw = deduplicateFindingIds(rawFindings);
+  const filtered = uniqueRaw.filter((f) => config.ruleOverrides[f.rule] !== 'off');
   const findings = triage(filtered, {
     projectPath: safePath,
     config,

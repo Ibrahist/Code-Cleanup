@@ -149,43 +149,45 @@ async function main(): Promise<void> {
     // Validate scanner output with Zod before persisting
     const validated = scannerOutputSchema.parse(result);
 
-    db.delete(findings).where(eq(findings.runId, runId)).run();
-    for (const f of result.findings) {
-      db.insert(findings)
-        .values({
-          id: `${runId}:${f.id}`,
-          runId,
-          tool: f.tool,
-          category: f.category,
-          file: f.file,
-          line: f.line,
-          rule: f.rule,
-          message: f.message,
-          severity: f.severity,
-          bucket: f.bucket,
-          autoFixable: f.autoFixable,
-          status: f.status,
-          diff: f.diff ?? null,
-          reason: f.reason ?? null,
-          dynamicUsageDetected: Boolean(f.dynamicUsageDetected),
-        })
-        .run();
-    }
+    db.transaction((tx) => {
+      tx.delete(findings).where(eq(findings.runId, runId)).run();
+      for (const f of result.findings) {
+        tx.insert(findings)
+          .values({
+            id: `${runId}:${f.id}`,
+            runId,
+            tool: f.tool,
+            category: f.category,
+            file: f.file,
+            line: f.line,
+            rule: f.rule,
+            message: f.message,
+            severity: f.severity,
+            bucket: f.bucket,
+            autoFixable: f.autoFixable,
+            status: f.status,
+            diff: f.diff ?? null,
+            reason: f.reason ?? null,
+            dynamicUsageDetected: Boolean(f.dynamicUsageDetected),
+          })
+          .run();
+      }
 
-    db.update(runs)
-      .set({
-        status: 'completed',
-        branch: result.cleanTree.currentBranch,
-        baselineJson: JSON.stringify(result.baseline),
-        healthScore: validated.health.score,
-        healthBreakdownJson: JSON.stringify(validated.health),
-        toolSummariesJson: JSON.stringify(result.toolSummaries),
-        reportMarkdown: validated.reportMarkdown,
-        logsJson: JSON.stringify(logs),
-        finishedAt: new Date().toISOString(),
-      })
-      .where(eq(runs.id, runId))
-      .run();
+      tx.update(runs)
+        .set({
+          status: 'completed',
+          branch: result.cleanTree.currentBranch,
+          baselineJson: JSON.stringify(result.baseline),
+          healthScore: validated.health.score,
+          healthBreakdownJson: JSON.stringify(validated.health),
+          toolSummariesJson: JSON.stringify(result.toolSummaries),
+          reportMarkdown: validated.reportMarkdown,
+          logsJson: JSON.stringify(logs),
+          finishedAt: new Date().toISOString(),
+        })
+        .where(eq(runs.id, runId))
+        .run();
+    });
 
     logJson('info', 'Worker completed scan', {
       runId,

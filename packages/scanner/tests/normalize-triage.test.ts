@@ -192,4 +192,24 @@ describe('normalize and triage', () => {
     });
     expect(triaged[0]?.bucket).toBe('REPORT_ONLY');
   });
+
+  it('generates unique finding IDs when identical messages share a line or even column', () => {
+    const dir = makeTempDir();
+    const findings = normalizeEslintOutput(
+      dir,
+      JSON.stringify([
+        {
+          filePath: path.join(dir, 'src/a.js'),
+          messages: [
+            { ruleId: 'no-undef', severity: 2, message: "'q' is not defined.", line: 1, column: 1 },
+            { ruleId: 'no-undef', severity: 2, message: "'q' is not defined.", line: 1, column: 5 },
+            { ruleId: 'no-undef', severity: 2, message: "'q' is not defined.", line: 1, column: 5 },
+          ],
+        },
+      ]),
+    );
+    expect(findings.length).toBe(3);
+    const ids = new Set(findings.map((f) => f.id));
+    expect(ids.size).toBe(3);
+  });
 });
