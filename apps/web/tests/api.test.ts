@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { POST as postApply } from '../app/api/runs/[id]/apply/route';
+import { GET as getRunEvents } from '../app/api/runs/[id]/events/route';
 import { POST as postExplain } from '../app/api/explain/route';
 import { GET as getHealth } from '../app/api/health/route';
 import { POST as postProject, GET as getProjects } from '../app/api/projects/route';
@@ -379,5 +380,65 @@ describe('API route handlers', () => {
     } finally {
       holdLock?.();
     }
+  });
+
+  it('does not duplicate progress events on SSE /api/runs/[id]/events', async () => {
+    const repoDir = path.join(process.env.ALLOWED_SCAN_ROOT!, 'sse-repo');
+    fs.mkdirSync(repoDir, { recursive: true });
+    const projRes = await postProject(
+      new Request('http://localhost/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'sse-repo', path: repoDir }),
+      }),
+    );
+    const { project } = (await projRes.json()) as { project: { id: string } };
+
+    const db = getDb();
+    const runId = 'run-sse-dedup';
+    const ev1 = { stage: 'init', message: 'Scan queued', progress: 0, timestamp: '2026-01-01T00:00:00Z' };
+    const ev2 = { stage: 'scan', message: 'Running ESLint', progress: 35, timestamp: '2026-01-01T00:00:01Z' };
+
+    db.insert(runsTable)
+      .values({
+        id: runId,
+        projectId: project.id,
+        status: 'running',
+        healthScore: 100,
+        logsJson: JSON.stringify([ev1]),
+        startedAt: new Date().toISOString(),
+      })
+      .run();
+
+    const { eq } = await import('drizzle-orm');
+    const { scanQueue } = await import('../lib/queue');
+
+    const res = await getRunEvents(new Request(`http://localhost/api/runs/${runId}/events`), {
+      params: Promise.resolve({ id: runId }),
+    });
+    expect(res.status).toBe(200);
+
+    // Simulate worker appending ev2 to DB AND emitting it on the live queue emitter
+    setTimeout(() => {
+      db.update(runsTable)
+        .set({ logsJson: JSON.stringify([ev1, ev2]), status: 'completed', finishedAt: new Date().toISOString() })
+        .where(eq(runsTable.id, runId))
+        .run();
+      // Emit via internal emitter just like scan-worker stdout does
+      (scanQueue as unknown as { emitter: { emit: (k: string, v: unknown) => void } }).emitter.emit(
+        `progress:${runId}`,
+        ev2,
+      );
+    }, 50);
+
+    const streamText = await res.text();
+    const progressPayloads = streamText
+      .split('\n\n')
+      .filter((chunk) => chunk.startsWith('event: progress\n'))
+      .map((chunk) => JSON.parse(chunk.split('\ndata: ')[1]!) as { message: string });
+
+    const eslintEvents = progressPayloads.filter((e) => e.message === 'Running ESLint');
+    expect(eslintEvents.length).toBe(1);
+    expect(progressPayloads.map((e) => e.message)).toEqual(['Scan queued', 'Running ESLint']);
   });
 });

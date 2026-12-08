@@ -61,34 +61,44 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
         return false;
       };
 
-      const doneImmediately = flushDbLogs();
-      if (doneImmediately) {
+      let timer: ReturnType<typeof setInterval> | null = null;
+      let unsubscribe: (() => void) | null = null;
+
+      const closeStream = () => {
+        if (closed) return;
         closed = true;
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+        if (unsubscribe) {
+          unsubscribe();
+          unsubscribe = null;
+        }
         controller.close();
+      };
+
+      const pollAndCloseIfDone = () => {
+        if (closed) return;
+        if (flushDbLogs()) {
+          closeStream();
+        }
+      };
+
+      if (flushDbLogs()) {
+        closeStream();
         return;
       }
 
-      const unsubscribe = scanQueue.subscribe(id, (ev) => {
-        sendEvent('progress', ev);
+      // Use DB logsJson as the single source of truth; emitter only wakes up the DB flush promptly
+      unsubscribe = scanQueue.subscribe(id, () => {
+        pollAndCloseIfDone();
       });
 
-      const timer = setInterval(() => {
-        const finished = flushDbLogs();
-        if (finished && !closed) {
-          closed = true;
-          clearInterval(timer);
-          unsubscribe();
-          controller.close();
-        }
-      }, 600);
+      timer = setInterval(pollAndCloseIfDone, 600);
 
       req.signal.addEventListener('abort', () => {
-        if (!closed) {
-          closed = true;
-          clearInterval(timer);
-          unsubscribe();
-          controller.close();
-        }
+        closeStream();
       });
     },
   });
