@@ -9,7 +9,7 @@ const envSchema = z.object({
   SCAN_SANDBOX_MODE: z.enum(['host', 'docker']).default('host'),
   SCAN_SANDBOX_IMAGE: z.string().default('code-cleanup-sandbox:latest'),
   ANTHROPIC_API_KEY: z.string().optional(),
-  ANTHROPIC_MODEL: z.string().default('claude-sonnet-4-20250514'),
+  ANTHROPIC_MODEL: z.string().default('claude-sonnet-5-5'),
   AUTH_SECRET: z.string().optional(),
   AUTH_GITHUB_ID: z.string().optional(),
   AUTH_GITHUB_SECRET: z.string().optional(),

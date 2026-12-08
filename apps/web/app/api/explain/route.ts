@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server';
 import { isAuthorizedRequest } from '@/lib/auth';
 import { getDb } from '@/lib/db';
 import { getEnv } from '@/lib/env';
+import { logJson } from '@/lib/logger';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { validateRequestSecurity } from '@/lib/request-security';
 import { findings, projects, runs } from '@/lib/schema';
@@ -86,35 +87,57 @@ export async function POST(req: Request) {
 
   const excerpt = project ? readCodeExcerpt(project.path, finding.file, finding.line) : '';
 
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-  const response = await client.messages.create({
-    model: env.ANTHROPIC_MODEL,
-    max_tokens: 450,
-    messages: [
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 15_000 });
+  try {
+    const response = await client.messages.create({
+      model: env.ANTHROPIC_MODEL,
+      max_tokens: 450,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            'Explain this static-analysis finding concisely and safely (why it triggered, whether fixing it could change runtime behavior, and recommended next step).',
+            `Tool: ${finding.tool}`,
+            `Rule: ${finding.rule}`,
+            `Bucket: ${finding.bucket}`,
+            `File: ${finding.file}:${finding.line ?? ''}`,
+            `Message: ${finding.message}`,
+            excerpt ? `\nCode excerpt:\n\`\`\`\n${excerpt}\n\`\`\`` : '',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        },
+      ],
+    });
+
+    const text = response.content
+      .filter((block) => block.type === 'text')
+      .map((block) => block.text)
+      .join('\n');
+
+    return NextResponse.json({
+      enabled: true,
+      explanation: text,
+    });
+  } catch (err) {
+    const status =
+      typeof (err as { status?: unknown })?.status === 'number'
+        ? (err as { status: number }).status
+        : 502;
+    const errMsg = err instanceof Error ? err.message : 'Anthropic API request failed';
+    logJson('error', 'Anthropic explain request failed', {
+      runId: parsed.data.runId,
+      findingId: parsed.data.findingId,
+      model: env.ANTHROPIC_MODEL,
+      status,
+      error: errMsg,
+    });
+    return NextResponse.json(
       {
-        role: 'user',
-        content: [
-          'Explain this static-analysis finding concisely and safely (why it triggered, whether fixing it could change runtime behavior, and recommended next step).',
-          `Tool: ${finding.tool}`,
-          `Rule: ${finding.rule}`,
-          `Bucket: ${finding.bucket}`,
-          `File: ${finding.file}:${finding.line ?? ''}`,
-          `Message: ${finding.message}`,
-          excerpt ? `\nCode excerpt:\n\`\`\`\n${excerpt}\n\`\`\`` : '',
-        ]
-          .filter(Boolean)
-          .join('\n'),
+        enabled: true,
+        error: `AI explanation request failed: ${errMsg}`,
       },
-    ],
-  });
-
-  const text = response.content
-    .filter((block) => block.type === 'text')
-    .map((block) => block.text)
-    .join('\n');
-
-  return NextResponse.json({
-    enabled: true,
-    explanation: text,
-  });
+      { status: status === 429 ? 429 : 502 },
+    );
+  }
 }

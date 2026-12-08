@@ -441,4 +441,67 @@ describe('API route handlers', () => {
     expect(eslintEvents.length).toBe(1);
     expect(progressPayloads.map((e) => e.message)).toEqual(['Scan queued', 'Running ESLint']);
   });
+
+  it('defaults ANTHROPIC_MODEL to claude-sonnet-5-5 and catches Anthropic API errors in /api/explain', async () => {
+    delete process.env.ANTHROPIC_MODEL;
+    resetEnvCache();
+    expect(getEnv().ANTHROPIC_MODEL).toBe('claude-sonnet-5-5');
+
+    const repoDir = path.join(process.env.ALLOWED_SCAN_ROOT!, 'explain-err-repo');
+    fs.mkdirSync(repoDir, { recursive: true });
+    fs.writeFileSync(path.join(repoDir, 'index.js'), 'const a = 1;\n', 'utf8');
+    const projRes = await postProject(
+      new Request('http://localhost/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'explain-err', path: repoDir }),
+      }),
+    );
+    const { project } = (await projRes.json()) as { project: { id: string } };
+
+    const db = getDb();
+    const runId = 'run-explain-err';
+    db.insert(runsTable)
+      .values({
+        id: runId,
+        projectId: project.id,
+        status: 'completed',
+        healthScore: 95,
+        startedAt: new Date().toISOString(),
+        finishedAt: new Date().toISOString(),
+      })
+      .run();
+    db.insert(findingsTable)
+      .values({
+        id: 'f-explain-1',
+        runId,
+        tool: 'eslint',
+        category: 'lint',
+        file: 'index.js',
+        line: 1,
+        rule: 'no-unused-vars',
+        message: 'a is unused',
+        severity: 'warning',
+        bucket: 'SAFE',
+        autoFixable: false,
+        status: 'pending',
+      })
+      .run();
+
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-invalid-test-key';
+    resetEnvCache();
+
+    // Calling explain with an invalid key / unreachable API must return a handled JSON error (not throw)
+    const res = await postExplain(
+      new Request('http://localhost/api/explain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runId, findingId: 'f-explain-1' }),
+      }),
+    );
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(res.status).toBeLessThan(600);
+    const body = (await res.json()) as { error?: string };
+    expect(body.error).toBeTruthy();
+  });
 });
