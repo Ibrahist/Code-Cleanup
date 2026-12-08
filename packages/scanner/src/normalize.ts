@@ -169,8 +169,9 @@ interface KnipIssueSymbol {
 
 interface KnipIssueEntry {
   file: string;
-  dependencies?: Array<{ name: string; line?: number }>;
-  devDependencies?: Array<{ name: string; line?: number }>;
+  files?: Array<string | { name?: string; filePath?: string }>;
+  dependencies?: Array<{ name: string; line?: number; col?: number }>;
+  devDependencies?: Array<{ name: string; line?: number; col?: number }>;
   exports?: KnipIssueSymbol[];
   types?: KnipIssueSymbol[];
   duplicates?: Array<KnipIssueSymbol[]>;
@@ -191,8 +192,12 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
   }
 
   const findings: Finding[] = [];
-  for (const unusedFile of parsed.files ?? []) {
-    const rel = toRelativeFile(projectPath, unusedFile);
+  const seenUnusedFiles = new Set<string>();
+
+  const addUnusedFile = (rawFilePath: string): void => {
+    const rel = toRelativeFile(projectPath, rawFilePath);
+    if (seenUnusedFiles.has(rel)) return;
+    seenUnusedFiles.add(rel);
     const message = `Potentially unused file: ${rel}`;
     findings.push({
       id: makeFindingId('knip', rel, null, null, 'knip/unused-file', message),
@@ -207,10 +212,25 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
       autoFixable: false,
       status: 'pending',
     });
+  };
+
+  for (const unusedFile of parsed.files ?? []) {
+    if (typeof unusedFile === 'string' && unusedFile.trim()) {
+      addUnusedFile(unusedFile);
+    }
   }
 
   for (const entry of parsed.issues ?? []) {
     const rel = toRelativeFile(projectPath, entry.file);
+
+    for (const fileItem of entry.files ?? []) {
+      const candidate =
+        typeof fileItem === 'string' ? fileItem : (fileItem.filePath ?? fileItem.name ?? entry.file);
+      if (candidate && candidate.trim()) {
+        addUnusedFile(candidate);
+      }
+    }
+
     for (const exp of entry.exports ?? []) {
       const message = `Unused export "${exp.name}"`;
       findings.push({
@@ -248,12 +268,64 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
     for (const dep of entry.dependencies ?? []) {
       const message = `Unused dependency "${dep.name}"`;
       findings.push({
-        id: makeFindingId('knip', rel, dep.line ?? null, null, 'knip/unused-dependency', message),
+        id: makeFindingId('knip', rel, dep.line ?? null, dep.col ?? null, 'knip/unused-dependency', message),
         tool: 'knip',
         category: 'unused-dependencies',
         file: rel,
         line: dep.line ?? null,
+        column: dep.col ?? null,
         rule: 'knip/unused-dependency',
+        message,
+        severity: 'warning',
+        bucket: 'REVIEW',
+        autoFixable: false,
+        status: 'pending',
+      });
+    }
+    for (const dep of entry.devDependencies ?? []) {
+      const message = `Unused devDependency "${dep.name}"`;
+      findings.push({
+        id: makeFindingId(
+          'knip',
+          rel,
+          dep.line ?? null,
+          dep.col ?? null,
+          'knip/unused-dev-dependency',
+          message,
+        ),
+        tool: 'knip',
+        category: 'unused-dependencies',
+        file: rel,
+        line: dep.line ?? null,
+        column: dep.col ?? null,
+        rule: 'knip/unused-dev-dependency',
+        message,
+        severity: 'info',
+        bucket: 'REVIEW',
+        autoFixable: false,
+        status: 'pending',
+      });
+    }
+    for (const dupGroup of entry.duplicates ?? []) {
+      if (!Array.isArray(dupGroup) || dupGroup.length === 0) continue;
+      const names = dupGroup.map((s) => s.name).filter(Boolean);
+      const first = dupGroup[0];
+      const message = `Duplicate exports in ${rel}: ${names.join(', ')}`;
+      findings.push({
+        id: makeFindingId(
+          'knip',
+          rel,
+          first?.line ?? null,
+          first?.col ?? null,
+          'knip/duplicate-export',
+          message,
+        ),
+        tool: 'knip',
+        category: 'dead-code',
+        file: rel,
+        line: first?.line ?? null,
+        column: first?.col ?? null,
+        rule: 'knip/duplicate-export',
         message,
         severity: 'warning',
         bucket: 'REVIEW',

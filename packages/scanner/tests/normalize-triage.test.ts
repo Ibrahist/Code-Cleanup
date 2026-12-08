@@ -212,4 +212,67 @@ describe('normalize and triage', () => {
     const ids = new Set(findings.map((f) => f.id));
     expect(ids.size).toBe(3);
   });
+
+  it('normalizes current knip v5 output including issues[].files, devDependencies, and duplicates', () => {
+    const dir = makeTempDir();
+    // Exact structure emitted by knip v5 `--reporter json`
+    const knipV5Json = JSON.stringify({
+      files: [],
+      issues: [
+        {
+          file: 'src/orphan.ts',
+          files: ['src/orphan.ts'],
+          dependencies: [],
+          devDependencies: [],
+          optionalPeerDependencies: [],
+          unlisted: [],
+          binaries: [],
+          unresolved: [],
+          exports: [],
+          types: [],
+          enumMembers: {},
+          duplicates: [],
+        },
+        {
+          file: 'package.json',
+          dependencies: [{ name: 'left-pad', line: 5, col: 5, pos: 80 }],
+          devDependencies: [{ name: 'unused-dev-pkg', line: 9, col: 5, pos: 140 }],
+          exports: [],
+          types: [],
+          duplicates: [],
+        },
+        {
+          file: 'src/utils.ts',
+          exports: [{ name: 'deadHelper', line: 12, col: 14, pos: 210 }],
+          types: [],
+          duplicates: [
+            [
+              { name: 'formatDate', line: 3, col: 14, pos: 30 },
+              { name: 'default', line: 8, col: 16, pos: 110 },
+            ],
+          ],
+        },
+      ],
+    });
+
+    const findings = normalizeKnipOutput(dir, knipV5Json);
+    expect(findings.some((f) => f.rule === 'knip/unused-file' && f.file === 'src/orphan.ts')).toBe(
+      true,
+    );
+    expect(
+      findings.some(
+        (f) => f.rule === 'knip/unused-dev-dependency' && f.message.includes('unused-dev-pkg'),
+      ),
+    ).toBe(true);
+    expect(
+      findings.some(
+        (f) =>
+          f.rule === 'knip/duplicate-export' &&
+          f.file === 'src/utils.ts' &&
+          f.message.includes('formatDate'),
+      ),
+    ).toBe(true);
+    expect(findings.some((f) => f.rule === 'knip/unused-dependency')).toBe(true);
+    expect(findings.some((f) => f.rule === 'knip/unused-export')).toBe(true);
+  });
 });
