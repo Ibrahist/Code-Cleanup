@@ -164,18 +164,17 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
   } else if (!isToolAvailableInStack(stack, 'eslint')) {
     recordSkipped('eslint', 'skipped-missing', 'eslint not installed in project or PATH');
   } else {
-    emit(options.onProgress, 'scan', 'Running ESLint (--fix-dry-run)', 35, 'eslint');
+    emit(options.onProgress, 'scan', 'Running ESLint', 35, 'eslint');
     const inv = resolveJsToolCommand(safePath, 'eslint', [
       '.',
       '--format',
       'json',
-      '--fix-dry-run',
       '--no-error-on-unmatched-pattern',
     ]);
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('eslint', 'skipped-missing', 'eslint binary not found');
-    } else if (!res.stdout.trim().startsWith('[')) {
+    } else if ((res.exitCode !== 0 && res.exitCode !== 1) || !res.stdout.trim().startsWith('[')) {
       toolSummaries.push({
         tool: 'eslint',
         status: 'failed',
@@ -184,9 +183,31 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
         message: res.stderr.trim().slice(0, 300) || 'ESLint produced non-JSON output',
       });
     } else {
-      const diffMap = new Map<string, string>();
+      let parsed: EslintFileResult[] = [];
+      let parseOk = true;
       try {
-        const parsed = JSON.parse(res.stdout) as EslintFileResult[];
+        const rawParsed = JSON.parse(res.stdout) as unknown;
+        if (Array.isArray(rawParsed)) {
+          parsed = rawParsed as EslintFileResult[];
+        } else {
+          parseOk = false;
+        }
+      } catch {
+        parseOk = false;
+      }
+
+      if (!parseOk) {
+        toolSummaries.push({
+          tool: 'eslint',
+          status: 'failed',
+          durationMs: res.durationMs,
+          findingsCount: 0,
+          message: res.stderr.trim().slice(0, 300) || 'ESLint produced invalid JSON output',
+        });
+      } else {
+        const diffMap = new Map<string, string>();
+        let totalDurationMs = res.durationMs;
+
         for (const entry of parsed) {
           if (typeof entry.output === 'string' && fs.existsSync(entry.filePath)) {
             const rel = toRelativeFile(safePath, entry.filePath);
@@ -195,17 +216,49 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
             if (diff) diffMap.set(rel, diff);
           }
         }
-      } catch {
-        // ignore diff parse failure
+
+        const hasFixable = parsed.some((entry) =>
+          (entry.messages ?? []).some((m) => Boolean(m.fix)),
+        );
+        if (hasFixable) {
+          emit(options.onProgress, 'diff', 'Generating ESLint fix preview diffs', 38, 'eslint');
+          const dryInv = resolveJsToolCommand(safePath, 'eslint', [
+            '.',
+            '--format',
+            'json',
+            '--fix-dry-run',
+            '--no-error-on-unmatched-pattern',
+          ]);
+          const dryRes = execCommand(dryInv.command, dryInv.args, { cwd: safePath });
+          totalDurationMs += dryRes.durationMs;
+          if (!dryRes.missingBinary && dryRes.stdout.trim().startsWith('[')) {
+            try {
+              const dryParsed = JSON.parse(dryRes.stdout) as unknown;
+              if (Array.isArray(dryParsed)) {
+                for (const entry of dryParsed as EslintFileResult[]) {
+                  if (typeof entry.output === 'string' && fs.existsSync(entry.filePath)) {
+                    const rel = toRelativeFile(safePath, entry.filePath);
+                    const original = fs.readFileSync(entry.filePath, 'utf8');
+                    const diff = createUnifiedDiff(rel, original, entry.output);
+                    if (diff) diffMap.set(rel, diff);
+                  }
+                }
+              }
+            } catch {
+              // ignore dry-run diff parse failure
+            }
+          }
+        }
+
+        const normalized = normalizeEslintOutput(safePath, res.stdout, diffMap);
+        rawFindings.push(...normalized);
+        toolSummaries.push({
+          tool: 'eslint',
+          status: 'ran',
+          durationMs: totalDurationMs,
+          findingsCount: normalized.length,
+        });
       }
-      const normalized = normalizeEslintOutput(safePath, res.stdout, diffMap);
-      rawFindings.push(...normalized);
-      toolSummaries.push({
-        tool: 'eslint',
-        status: 'ran',
-        durationMs: res.durationMs,
-        findingsCount: normalized.length,
-      });
     }
   }
 

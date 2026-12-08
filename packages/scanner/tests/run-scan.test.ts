@@ -6,6 +6,29 @@ import { execCommand } from '../src/exec.js';
 import { runScan } from '../src/run-scan.js';
 import type { ScanProgressEvent } from '../src/types.js';
 
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
+const REAL_ESLINT_BIN = path.join(REPO_ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js');
+
+function linkRealBin(projectDir: string, binName: string, entryScript: string): void {
+  const binDir = path.join(projectDir, 'node_modules', '.bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  if (process.platform === 'win32') {
+    fs.writeFileSync(
+      path.join(binDir, `${binName}.cmd`),
+      `@echo off\r\n"${process.execPath}" "${entryScript}" %*\r\n`,
+      'utf8',
+    );
+  } else {
+    const shPath = path.join(binDir, binName);
+    fs.writeFileSync(
+      shPath,
+      `#!/usr/bin/env sh\nexec "${process.execPath}" "${entryScript}" "$@"\n`,
+      'utf8',
+    );
+    fs.chmodSync(shPath, 0o755);
+  }
+}
+
 const tempDirs: string[] = [];
 
 afterEach(() => {
@@ -46,5 +69,85 @@ describe('runScan integration', () => {
     expect(result.reportMarkdown).toContain('# Code Cleanup Report');
     expect(events.some((e) => e.stage === 'init')).toBe(true);
     expect(events.some((e) => e.stage === 'done')).toBe(true);
+  });
+
+  it('reports auto-fixable ESLint violations with autoFixable=true and a diff using real ESLint', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-eslint-real-'));
+    tempDirs.push(dir);
+
+    execCommand('git', ['init', '-b', 'main'], { cwd: dir });
+    execCommand('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    execCommand('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'eslint-real-fixture',
+        type: 'module',
+        scripts: { test: 'node -e "process.exit(0)"' },
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(dir, 'eslint.config.mjs'),
+      `export default [
+  {
+    rules: {
+      'prefer-const': 'error',
+      'no-extra-boolean-cast': 'error',
+      quotes: ['error', 'single'],
+    },
+  },
+];
+`,
+      'utf8',
+    );
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'src', 'bad.js'),
+      `let greeting = "hello";
+if (!!greeting) {
+  console.log(greeting);
+}
+`,
+      'utf8',
+    );
+    linkRealBin(dir, 'eslint', REAL_ESLINT_BIN);
+
+    execCommand('git', ['add', 'package.json', 'eslint.config.mjs', 'src/bad.js'], { cwd: dir });
+    execCommand('git', ['commit', '-m', 'init'], { cwd: dir });
+
+    const result = await runScan({
+      projectPath: dir,
+      dryRun: true,
+      runBaseline: true,
+      configOverrides: {
+        tools: {
+          eslint: true,
+          prettier: false,
+          knip: false,
+          depcheck: false,
+          madge: false,
+          tsc: false,
+          jscpd: false,
+          ruff: false,
+          gofmt: false,
+          'golangci-lint': false,
+          'cargo-fmt': false,
+          'cargo-clippy': false,
+        },
+      },
+    });
+
+    const eslintFindings = result.findings.filter((f) => f.tool === 'eslint');
+    const rules = eslintFindings.map((f) => f.rule);
+    expect(rules).toContain('prefer-const');
+    expect(rules).toContain('no-extra-boolean-cast');
+    expect(rules).toContain('quotes');
+
+    for (const f of eslintFindings) {
+      expect(f.autoFixable).toBe(true);
+      expect(f.diff).toBeTruthy();
+    }
   });
 });
