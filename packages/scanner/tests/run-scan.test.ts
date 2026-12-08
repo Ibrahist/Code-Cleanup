@@ -339,4 +339,62 @@ process.exit(${exitCode});
     );
     expect(result.reportMarkdown).toMatch(/incomplete/i);
   });
+
+  it('passes --extensions ts,tsx,js,jsx,mjs,cjs to madge so TypeScript circular imports are detected', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-madge-ts-'));
+    tempDirs.push(dir);
+
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'madge-ts' }), 'utf8');
+    fs.writeFileSync(path.join(dir, 'tsconfig.json'), '{}', 'utf8');
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'a.ts'), "import './b';\nexport const a = 1;\n", 'utf8');
+    fs.writeFileSync(path.join(dir, 'src', 'b.ts'), "import './a';\nexport const b = 2;\n", 'utf8');
+
+    const binDir = path.join(dir, 'node_modules', '.bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const madgeImpl = path.join(binDir, 'madge-impl.cjs');
+    // Mimic real madge behavior: returns [] for .ts files unless --extensions includes ts
+    fs.writeFileSync(
+      madgeImpl,
+      `if (process.argv.includes('--version')) { console.log('8.0.0'); process.exit(0); }
+const extIdx = process.argv.indexOf('--extensions');
+const exts = extIdx !== -1 ? (process.argv[extIdx + 1] || '').split(',') : ['js'];
+if (exts.includes('ts') && exts.includes('tsx') && exts.includes('mjs') && exts.includes('cjs')) {
+  console.log(JSON.stringify([['src/a.ts', 'src/b.ts']]));
+  process.exit(1);
+}
+console.log('[]');
+process.exit(0);
+`,
+      'utf8',
+    );
+    linkRealBin(dir, 'madge', madgeImpl);
+
+    const result = await runScan({
+      projectPath: dir,
+      dryRun: true,
+      runBaseline: false,
+      configOverrides: {
+        tools: {
+          eslint: false,
+          prettier: false,
+          tsc: false,
+          knip: false,
+          depcheck: false,
+          madge: true,
+          jscpd: false,
+          ruff: false,
+          gofmt: false,
+          'golangci-lint': false,
+          'cargo-fmt': false,
+          'cargo-clippy': false,
+        },
+      },
+    });
+
+    const madgeFindings = result.findings.filter((f) => f.tool === 'madge');
+    expect(madgeFindings.length).toBe(1);
+    expect(madgeFindings[0]?.message).toContain('src/a.ts');
+    expect(madgeFindings[0]?.message).toContain('src/b.ts');
+  });
 });

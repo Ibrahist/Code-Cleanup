@@ -531,7 +531,12 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     recordSkipped('madge', 'skipped-missing', 'madge not installed in project or PATH');
   } else {
     emit(options.onProgress, 'scan', 'Checking circular dependencies with madge', 76, 'madge');
-    const inv = resolveJsToolCommand(safePath, 'madge', ['--circular', '--json', '.'], binOpts);
+    const inv = resolveJsToolCommand(
+      safePath,
+      'madge',
+      ['--circular', '--extensions', 'ts,tsx,js,jsx,mjs,cjs', '--json', '.'],
+      binOpts,
+    );
     const res = execCommand(inv.command, inv.args, { cwd: safePath });
     if (res.missingBinary) {
       recordSkipped('madge', 'skipped-missing', 'madge binary not found');
