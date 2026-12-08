@@ -8,9 +8,314 @@ import {
   resolveSafeProjectPath,
 } from './config.js';
 import { detectStack } from './detect-stack.js';
-import { checkBinaryInstalled, execCommand, resolveJsToolCommand } from './exec.js';
+import {
+  checkBinaryInstalled,
+  execCommand,
+  resolveJsToolCommand,
+  resolveLocalBin,
+} from './exec.js';
+import { toRelativeFile, type EslintFileResult } from './normalize.js';
 import { runBaselineChecks } from './run-scan.js';
 import type { ApplyCommitRecord, ApplyFixesOptions, ApplyResult, Finding } from './types.js';
+
+interface TextEdit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+interface RuffLocation {
+  row?: number;
+  column?: number;
+}
+
+interface RuffEdit {
+  content?: string;
+  location?: RuffLocation;
+  end_location?: RuffLocation;
+}
+
+interface RuffFixEntry {
+  code?: string;
+  message?: string;
+  filename?: string;
+  location?: RuffLocation;
+  fix?: {
+    applicability?: string;
+    message?: string;
+    edits?: RuffEdit[];
+  } | null;
+}
+
+function applyNonOverlappingEdits(original: string, edits: TextEdit[]): string {
+  const sorted = [...edits].sort((a, b) => a.start - b.start || a.end - b.end);
+  let out = '';
+  let cursor = 0;
+  for (const edit of sorted) {
+    if (edit.start < cursor || edit.start < 0 || edit.end > original.length || edit.start > edit.end) {
+      continue;
+    }
+    out += original.slice(cursor, edit.start) + edit.text;
+    cursor = edit.end;
+  }
+  out += original.slice(cursor);
+  return out;
+}
+
+function computeLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\n') {
+      starts.push(i + 1);
+    }
+  }
+  return starts;
+}
+
+function rowColToOffset(text: string, lineStarts: number[], row: number, col: number): number {
+  const lineIdx = Math.max(0, row - 1);
+  if (lineIdx >= lineStarts.length) {
+    return text.length;
+  }
+  const lineStart = lineStarts[lineIdx]!;
+  const lineEnd = lineIdx + 1 < lineStarts.length ? lineStarts[lineIdx + 1]! : text.length;
+  const lineText = text.slice(lineStart, lineEnd);
+  const chars = Array.from(lineText);
+  const targetChars = Math.max(0, Math.min(chars.length, col - 1));
+  let offset = lineStart;
+  for (let i = 0; i < targetChars; i++) {
+    offset += chars[i]!.length;
+  }
+  return offset;
+}
+
+function consumeMatchingFinding(
+  remaining: Finding[],
+  rule: string,
+  line: number | null,
+  column: number | null,
+  message: string,
+): boolean {
+  const matchers: Array<(f: Finding) => boolean> = [
+    (f) =>
+      f.rule === rule &&
+      f.line === line &&
+      (f.column == null || column == null || f.column === column) &&
+      f.message === message,
+    (f) =>
+      f.rule === rule &&
+      f.line === line &&
+      (f.column == null || column == null || f.column === column),
+    (f) => f.rule === rule && f.line === line,
+  ];
+
+  for (const matcher of matchers) {
+    const idx = remaining.findIndex(matcher);
+    if (idx !== -1) {
+      remaining.splice(idx, 1);
+      return true;
+    }
+  }
+  return false;
+}
+
+function applySelectiveEslintFixes(
+  projectPath: string,
+  eslintFindings: Finding[],
+): { ok: boolean; message?: string } {
+  const eslintFiles = Array.from(new Set(eslintFindings.map((f) => f.file)));
+  const inv = resolveJsToolCommand(projectPath, 'eslint', [
+    '--format',
+    'json',
+    '--no-error-on-unmatched-pattern',
+    ...eslintFiles,
+  ]);
+  const res = execCommand(inv.command, inv.args, { cwd: projectPath });
+  if (res.missingBinary) {
+    return { ok: false, message: 'eslint binary not found' };
+  }
+  // ESLint returns exit code 1 when lint errors exist
+  if ((res.exitCode !== 0 && res.exitCode !== 1) || !res.stdout.trim().startsWith('[')) {
+    return { ok: false, message: res.stderr.trim() || 'eslint inspection failed before apply' };
+  }
+
+  let parsed: EslintFileResult[];
+  try {
+    const raw = JSON.parse(res.stdout) as unknown;
+    if (!Array.isArray(raw)) {
+      return { ok: false, message: 'eslint returned non-array JSON output' };
+    }
+    parsed = raw as EslintFileResult[];
+  } catch {
+    return { ok: false, message: 'Failed to parse ESLint JSON output' };
+  }
+
+  for (const entry of parsed) {
+    const rel = toRelativeFile(projectPath, entry.filePath);
+    const remaining = eslintFindings.filter((f) => f.file === rel);
+    if (remaining.length === 0) continue;
+
+    const abs = path.isAbsolute(entry.filePath)
+      ? entry.filePath
+      : path.resolve(projectPath, entry.filePath);
+    if (!fs.existsSync(abs)) continue;
+
+    const original = fs.readFileSync(abs, 'utf8');
+    const edits: TextEdit[] = [];
+
+    for (const msg of entry.messages ?? []) {
+      if (!msg.fix || !Array.isArray(msg.fix.range) || msg.fix.range.length !== 2) continue;
+      const rule = msg.ruleId ?? 'eslint/syntax';
+      const matched = consumeMatchingFinding(
+        remaining,
+        rule,
+        msg.line ?? null,
+        msg.column ?? null,
+        msg.message,
+      );
+      if (matched) {
+        edits.push({
+          start: msg.fix.range[0],
+          end: msg.fix.range[1],
+          text: msg.fix.text,
+        });
+      }
+    }
+
+    if (edits.length > 0) {
+      const updated = applyNonOverlappingEdits(original, edits);
+      if (updated !== original) {
+        fs.writeFileSync(abs, updated, 'utf8');
+      }
+    }
+  }
+
+  return { ok: true };
+}
+
+function applySelectiveRuffFixes(
+  projectPath: string,
+  ruffFindings: Finding[],
+): { ok: boolean; message?: string } {
+  const ruffBin = resolveLocalBin(projectPath, 'ruff') ?? 'ruff';
+  const ruffFiles = Array.from(new Set(ruffFindings.map((f) => f.file)));
+  const ruleCodes = Array.from(
+    new Set(ruffFindings.map((f) => f.rule).filter((r) => Boolean(r) && r !== 'ruff')),
+  );
+
+  const checkArgs = [
+    'check',
+    '--output-format',
+    'json',
+    ...(ruleCodes.length > 0 ? ['--select', ruleCodes.join(',')] : []),
+    ...ruffFiles,
+  ];
+  const res = execCommand(ruffBin, checkArgs, { cwd: projectPath });
+  if (res.missingBinary) {
+    return { ok: false, message: 'ruff binary not found' };
+  }
+  if (res.exitCode !== 0 && res.exitCode !== 1) {
+    return { ok: false, message: res.stderr.trim() || 'ruff check failed before apply' };
+  }
+
+  let entries: RuffFixEntry[];
+  try {
+    const raw = JSON.parse(res.stdout || '[]') as unknown;
+    if (!Array.isArray(raw)) {
+      return { ok: false, message: 'ruff returned non-array JSON output' };
+    }
+    entries = raw as RuffFixEntry[];
+  } catch {
+    return { ok: false, message: 'Failed to parse ruff JSON output' };
+  }
+
+  const byFile = new Map<string, RuffFixEntry[]>();
+  for (const item of entries) {
+    if (!item.filename) continue;
+    const rel = toRelativeFile(projectPath, item.filename);
+    const list = byFile.get(rel) ?? [];
+    list.push(item);
+    byFile.set(rel, list);
+  }
+
+  for (const file of ruffFiles) {
+    const fileEntries = byFile.get(file) ?? [];
+    const remaining = ruffFindings.filter((f) => f.file === file);
+    if (remaining.length === 0) continue;
+
+    const matchedEntries: RuffFixEntry[] = [];
+    let unapprovedFixableCount = 0;
+
+    for (const item of fileEntries) {
+      if (!item.fix) continue;
+      const rule = item.code ?? 'ruff';
+      const line = item.location?.row ?? null;
+      const column = item.location?.column ?? null;
+      const message = item.message ?? 'Ruff lint finding';
+      if (consumeMatchingFinding(remaining, rule, line, column, message)) {
+        matchedEntries.push(item);
+      } else {
+        unapprovedFixableCount++;
+      }
+    }
+
+    if (matchedEntries.length === 0) continue;
+
+    const allHaveEdits = matchedEntries.every(
+      (item) => Array.isArray(item.fix?.edits) && (item.fix?.edits?.length ?? 0) > 0,
+    );
+
+    if (allHaveEdits) {
+      const abs = path.resolve(projectPath, file);
+      if (!fs.existsSync(abs)) continue;
+      const original = fs.readFileSync(abs, 'utf8');
+      const lineStarts = computeLineStarts(original);
+      const edits: TextEdit[] = [];
+
+      for (const item of matchedEntries) {
+        for (const edit of item.fix?.edits ?? []) {
+          if (!edit.location?.row || !edit.location?.column || !edit.end_location?.row || !edit.end_location?.column) {
+            continue;
+          }
+          const start = rowColToOffset(original, lineStarts, edit.location.row, edit.location.column);
+          const end = rowColToOffset(
+            original,
+            lineStarts,
+            edit.end_location.row,
+            edit.end_location.column,
+          );
+          edits.push({ start, end, text: edit.content ?? '' });
+        }
+      }
+
+      if (edits.length > 0) {
+        const updated = applyNonOverlappingEdits(original, edits);
+        if (updated !== original) {
+          fs.writeFileSync(abs, updated, 'utf8');
+        }
+      }
+    } else if (unapprovedFixableCount === 0) {
+      const fileRules = Array.from(
+        new Set(matchedEntries.map((m) => m.code).filter((c): c is string => Boolean(c))),
+      );
+      const fixRes = execCommand(
+        ruffBin,
+        ['check', '--fix', ...(fileRules.length > 0 ? ['--select', fileRules.join(',')] : []), file],
+        { cwd: projectPath },
+      );
+      if (fixRes.exitCode !== 0 && fixRes.exitCode !== 1) {
+        return { ok: false, message: fixRes.stderr.trim() || 'ruff check --fix failed' };
+      }
+    } else {
+      return {
+        ok: false,
+        message: `Cannot isolate approved Ruff fixes in ${file}: ${unapprovedFixableCount} unapproved fixable finding(s) share the selected rules and ruff did not provide edit ranges`,
+      };
+    }
+  }
+
+  return { ok: true };
+}
 
 /**
  * Apply a single unified diff to file text in memory. Returns null if hunks do not match cleanly.
@@ -104,17 +409,10 @@ function runToolFixesForGroup(
   }
 
   if (tools.has('eslint') && checkBinaryInstalled(projectPath, 'eslint').installed) {
-    const eslintFiles = Array.from(
-      new Set(groupFindings.filter((f) => f.tool === 'eslint').map((f) => f.file)),
-    );
-    const inv = resolveJsToolCommand(projectPath, 'eslint', ['--fix', ...eslintFiles]);
-    const res = execCommand(inv.command, inv.args, { cwd: projectPath });
-    if (res.missingBinary) {
-      return { ok: false, message: 'eslint binary not found' };
-    }
-    // ESLint returns exit code 1 when unfixable lint errors remain alongside applied fixes
-    if (res.exitCode !== 0 && res.exitCode !== 1) {
-      return { ok: false, message: res.stderr.trim() || 'eslint --fix failed' };
+    const eslintFindings = groupFindings.filter((f) => f.tool === 'eslint');
+    const eslintRes = applySelectiveEslintFixes(projectPath, eslintFindings);
+    if (!eslintRes.ok) {
+      return eslintRes;
     }
   }
 
@@ -125,12 +423,10 @@ function runToolFixesForGroup(
   }
 
   if (tools.has('ruff') && checkBinaryInstalled(projectPath, 'ruff').installed) {
-    const ruffFiles = Array.from(
-      new Set(groupFindings.filter((f) => f.tool === 'ruff').map((f) => f.file)),
-    );
-    const res = execCommand('ruff', ['check', '--fix', ...ruffFiles], { cwd: projectPath });
-    if (res.exitCode !== 0 && res.exitCode !== 1) {
-      return { ok: false, message: res.stderr.trim() };
+    const ruffFindings = groupFindings.filter((f) => f.tool === 'ruff');
+    const ruffRes = applySelectiveRuffFixes(projectPath, ruffFindings);
+    if (!ruffRes.ok) {
+      return ruffRes;
     }
   }
 

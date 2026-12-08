@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { createUnifiedDiff } from './diff.js';
 import type { Finding, Severity, ToolName } from './types.js';
 
 function makeFindingId(
@@ -42,6 +43,7 @@ export function normalizeEslintOutput(
   projectPath: string,
   rawJson: string,
   fileDiffs: Map<string, string> = new Map(),
+  fileContents: Map<string, string> = new Map(),
 ): Finding[] {
   if (!rawJson.trim()) return [];
   let parsed: EslintFileResult[];
@@ -55,14 +57,40 @@ export function normalizeEslintOutput(
   const findings: Finding[] = [];
   for (const fileEntry of parsed) {
     const rel = toRelativeFile(projectPath, fileEntry.filePath);
-    const diff = fileDiffs.get(rel);
-    for (const msg of fileEntry.messages ?? []) {
+    const fileDiff = fileDiffs.get(rel);
+    const originalContent = fileContents.get(rel);
+    const messages = fileEntry.messages ?? [];
+    const fixableCount = messages.filter((m) => Boolean(m.fix)).length;
+
+    for (const msg of messages) {
       const rule = msg.ruleId ?? 'eslint/syntax';
       const severity: Severity = msg.severity === 2 ? 'error' : 'warning';
       const isComplexityRule =
         rule === 'complexity' || rule === 'max-depth' || rule === 'max-lines-per-function';
       const isImportRule = rule.includes('unused') || rule.includes('import');
       const category = isComplexityRule ? 'complexity' : isImportRule ? 'lint-imports' : 'lint';
+
+      let findingDiff: string | undefined;
+      if (msg.fix) {
+        if (
+          fixableCount > 1 &&
+          typeof originalContent === 'string' &&
+          Array.isArray(msg.fix.range) &&
+          msg.fix.range.length === 2
+        ) {
+          const [start, end] = msg.fix.range;
+          if (start >= 0 && end <= originalContent.length && start <= end) {
+            const singleFixed =
+              originalContent.slice(0, start) + msg.fix.text + originalContent.slice(end);
+            const isolatedDiff = createUnifiedDiff(rel, originalContent, singleFixed);
+            findingDiff = isolatedDiff || fileDiff;
+          } else {
+            findingDiff = fileDiff;
+          }
+        } else {
+          findingDiff = fileDiff;
+        }
+      }
 
       findings.push({
         id: makeFindingId('eslint', rel, msg.line ?? null, rule, msg.message),
@@ -77,7 +105,7 @@ export function normalizeEslintOutput(
         bucket: 'REVIEW',
         autoFixable: Boolean(msg.fix),
         status: 'pending',
-        diff: msg.fix ? diff : undefined,
+        diff: findingDiff,
       });
     }
   }

@@ -206,14 +206,23 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
         });
       } else {
         const diffMap = new Map<string, string>();
+        const fileContents = new Map<string, string>();
         let totalDurationMs = res.durationMs;
 
         for (const entry of parsed) {
-          if (typeof entry.output === 'string' && fs.existsSync(entry.filePath)) {
+          if (fs.existsSync(entry.filePath)) {
             const rel = toRelativeFile(safePath, entry.filePath);
-            const original = fs.readFileSync(entry.filePath, 'utf8');
-            const diff = createUnifiedDiff(rel, original, entry.output);
-            if (diff) diffMap.set(rel, diff);
+            const hasEntryFixable =
+              typeof entry.output === 'string' ||
+              (entry.messages ?? []).some((m) => Boolean(m.fix));
+            if (hasEntryFixable) {
+              const original = fs.readFileSync(entry.filePath, 'utf8');
+              fileContents.set(rel, original);
+              if (typeof entry.output === 'string') {
+                const diff = createUnifiedDiff(rel, original, entry.output);
+                if (diff) diffMap.set(rel, diff);
+              }
+            }
           }
         }
 
@@ -238,7 +247,8 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
                 for (const entry of dryParsed as EslintFileResult[]) {
                   if (typeof entry.output === 'string' && fs.existsSync(entry.filePath)) {
                     const rel = toRelativeFile(safePath, entry.filePath);
-                    const original = fs.readFileSync(entry.filePath, 'utf8');
+                    const original = fileContents.get(rel) ?? fs.readFileSync(entry.filePath, 'utf8');
+                    fileContents.set(rel, original);
                     const diff = createUnifiedDiff(rel, original, entry.output);
                     if (diff) diffMap.set(rel, diff);
                   }
@@ -250,7 +260,7 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
           }
         }
 
-        const normalized = normalizeEslintOutput(safePath, res.stdout, diffMap);
+        const normalized = normalizeEslintOutput(safePath, res.stdout, diffMap, fileContents);
         rawFindings.push(...normalized);
         toolSummaries.push({
           tool: 'eslint',

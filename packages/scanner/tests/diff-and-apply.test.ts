@@ -5,7 +5,31 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { applySafeFixes, applyUnifiedDiffText } from '../src/apply-fixes.js';
 import { createUnifiedDiff } from '../src/diff.js';
 import { execCommand } from '../src/exec.js';
+import { runScan } from '../src/run-scan.js';
 import type { Finding } from '../src/types.js';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
+const REAL_ESLINT_BIN = path.join(REPO_ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js');
+
+function linkRealBin(projectDir: string, binName: string, entryScript: string): void {
+  const binDir = path.join(projectDir, 'node_modules', '.bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  if (process.platform === 'win32') {
+    fs.writeFileSync(
+      path.join(binDir, `${binName}.cmd`),
+      `@echo off\r\n"${process.execPath}" "${entryScript}" %*\r\n`,
+      'utf8',
+    );
+  } else {
+    const shPath = path.join(binDir, binName);
+    fs.writeFileSync(
+      shPath,
+      `#!/usr/bin/env sh\nexec "${process.execPath}" "${entryScript}" "$@"\n`,
+      'utf8',
+    );
+    fs.chmodSync(shPath, 0o755);
+  }
+}
 
 const tempDirs: string[] = [];
 
@@ -166,5 +190,213 @@ describe('diff generation and applySafeFixes', () => {
 
     expect(res.skippedIds).toEqual(['f-1', 'f-2', 'f-3']);
     expect(res.commits[0]?.message).toContain('limit 2');
+  });
+
+  it('applies only the approved ESLint finding without fixing unapproved rules in the same file', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-selective-eslint-'));
+    tempDirs.push(dir);
+
+    execCommand('git', ['init', '-b', 'main'], { cwd: dir });
+    execCommand('git', ['config', 'core.autocrlf', 'false'], { cwd: dir });
+    execCommand('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    execCommand('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'selective-eslint-fixture',
+        type: 'module',
+        scripts: { test: 'node -e "process.exit(0)"' },
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(dir, 'eslint.config.mjs'),
+      `export default [
+  {
+    rules: {
+      'prefer-const': 'error',
+      'no-extra-boolean-cast': 'error',
+      quotes: ['error', 'single'],
+    },
+  },
+];
+`,
+      'utf8',
+    );
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    const initialSource = `let greeting = "hello";
+let second = "world";
+if (!!greeting) {
+  console.log(greeting, second);
+}
+`;
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n', 'utf8');
+    fs.writeFileSync(path.join(dir, 'src', 'bad.js'), initialSource, 'utf8');
+    linkRealBin(dir, 'eslint', REAL_ESLINT_BIN);
+
+    execCommand('git', ['add', '.gitignore', 'package.json', 'eslint.config.mjs', 'src/bad.js'], {
+      cwd: dir,
+    });
+    execCommand('git', ['commit', '-m', 'init'], { cwd: dir });
+
+    const scan = await runScan({
+      projectPath: dir,
+      dryRun: true,
+      runBaseline: true,
+      configOverrides: {
+        tools: {
+          eslint: true,
+          prettier: false,
+          knip: false,
+          depcheck: false,
+          madge: false,
+          tsc: false,
+          jscpd: false,
+          ruff: false,
+          gofmt: false,
+          'golangci-lint': false,
+          'cargo-fmt': false,
+          'cargo-clippy': false,
+        },
+      },
+    });
+
+    const preferConstLine1 = scan.findings.find(
+      (f) => f.tool === 'eslint' && f.rule === 'prefer-const' && f.line === 1,
+    );
+    expect(preferConstLine1).toBeDefined();
+    // Per-finding diff should only reflect line 1, not unrelated rules
+    expect(preferConstLine1?.diff).toContain('-let greeting = "hello";');
+    expect(preferConstLine1?.diff).toContain('+const greeting = "hello";');
+    expect(preferConstLine1?.diff).not.toContain("'hello'");
+    expect(preferConstLine1?.diff).not.toContain('if (greeting)');
+
+    const applyRes = applySafeFixes({
+      projectPath: dir,
+      findings: scan.findings,
+      approvedIds: [preferConstLine1!.id],
+      baseline: scan.baseline,
+      branchName: 'cleanup/selective-eslint',
+    });
+
+    expect(applyRes.error).toBeUndefined();
+    expect(applyRes.appliedIds).toEqual([preferConstLine1!.id]);
+
+    const after = fs.readFileSync(path.join(dir, 'src', 'bad.js'), 'utf8').replace(/\r\n/g, '\n');
+    expect(after).toBe(`const greeting = "hello";
+let second = "world";
+if (!!greeting) {
+  console.log(greeting, second);
+}
+`);
+  });
+
+  it('applies only the approved Ruff finding when multiple fixable Ruff issues exist in one file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-selective-ruff-'));
+    tempDirs.push(dir);
+
+    execCommand('git', ['init', '-b', 'main'], { cwd: dir });
+    execCommand('git', ['config', 'core.autocrlf', 'false'], { cwd: dir });
+    execCommand('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    execCommand('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'ruff-fixture', scripts: { test: 'node -e "process.exit(0)"' } }),
+      'utf8',
+    );
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n', 'utf8');
+    const pySource = 'import os\nimport sys\nprint("ok")\n';
+    fs.writeFileSync(path.join(dir, 'app.py'), pySource, 'utf8');
+
+    // Create a local ruff shim that behaves like real ruff JSON output and fails if --fix is invoked blindly
+    const binDir = path.join(dir, 'node_modules', '.bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const appPath = path.join(dir, 'app.py').replace(/\\/g, '\\\\');
+    const ruffImpl = path.join(binDir, 'ruff-impl.cjs');
+    fs.writeFileSync(
+      ruffImpl,
+      `const fs = require('fs');
+if (process.argv.includes('--version')) { console.log('ruff 0.9.0'); process.exit(0); }
+if (process.argv.includes('--fix')) {
+  // Simulate blanket ruff --fix removing BOTH imports if invoked without isolation
+  fs.writeFileSync('${appPath}', 'print("ok")\\n', 'utf8');
+  process.exit(0);
+}
+const items = [
+  {
+    code: 'F401',
+    message: '\`os\` imported but unused',
+    filename: '${appPath}',
+    location: { row: 1, column: 8 },
+    fix: {
+      applicability: 'safe',
+      edits: [{ content: '', location: { row: 1, column: 1 }, end_location: { row: 2, column: 1 } }],
+    },
+  },
+  {
+    code: 'F401',
+    message: '\`sys\` imported but unused',
+    filename: '${appPath}',
+    location: { row: 2, column: 8 },
+    fix: {
+      applicability: 'safe',
+      edits: [{ content: '', location: { row: 2, column: 1 }, end_location: { row: 3, column: 1 } }],
+    },
+  },
+];
+console.log(JSON.stringify(items));
+process.exit(1);
+`,
+      'utf8',
+    );
+    linkRealBin(dir, 'ruff', ruffImpl);
+
+    execCommand('git', ['add', '.gitignore', 'package.json', 'app.py'], { cwd: dir });
+    execCommand('git', ['commit', '-m', 'init'], { cwd: dir });
+
+    const findings: Finding[] = [
+      {
+        id: 'ruff-1',
+        tool: 'ruff',
+        category: 'lint-imports',
+        file: 'app.py',
+        line: 1,
+        column: 8,
+        rule: 'F401',
+        message: '`os` imported but unused',
+        severity: 'warning',
+        bucket: 'SAFE',
+        autoFixable: true,
+        status: 'approved',
+      },
+      {
+        id: 'ruff-2',
+        tool: 'ruff',
+        category: 'lint-imports',
+        file: 'app.py',
+        line: 2,
+        column: 8,
+        rule: 'F401',
+        message: '`sys` imported but unused',
+        severity: 'warning',
+        bucket: 'SAFE',
+        autoFixable: true,
+        status: 'pending',
+      },
+    ];
+
+    const res = applySafeFixes({
+      projectPath: dir,
+      findings,
+      approvedIds: ['ruff-1'],
+      branchName: 'cleanup/selective-ruff',
+    });
+
+    expect(res.error).toBeUndefined();
+    expect(res.appliedIds).toEqual(['ruff-1']);
+    const after = fs.readFileSync(path.join(dir, 'app.py'), 'utf8').replace(/\r\n/g, '\n');
+    expect(after).toBe('import sys\nprint("ok")\n');
   });
 });
