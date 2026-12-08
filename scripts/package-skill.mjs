@@ -124,6 +124,8 @@ writeZip(
   pluginsZip,
   collectFiles([
     'skill/code-cleanup',
+    'skills',
+    'commands',
     '.antigravity-plugin',
     '.claude-plugin',
     '.codex-plugin',

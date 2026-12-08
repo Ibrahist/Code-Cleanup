@@ -190,7 +190,7 @@ This creates:
 
 | Tool               | Folder                 | Install                                                                                     | Docs                                                       |
 | ------------------ | ---------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Claude Code        | `.claude-plugin/`      | `claude --plugin-dir ./.claude-plugin`                                                      | [docs/plugins/claude.md](docs/plugins/claude.md)           |
+| Claude Code        | `.claude-plugin/` + root `skills/`, `commands/` | `claude --plugin-dir .`                                                                     | [docs/plugins/claude.md](docs/plugins/claude.md)           |
 | OpenAI Codex       | `.codex-plugin/`       | `cp -r .codex-plugin/skills/* ~/.codex/skills/`                                             | [docs/plugins/codex.md](docs/plugins/codex.md)             |
 | Cursor             | `.cursor-plugin/`      | Copy `commands/` & `skills/` to `.cursor/`                                                  | [docs/plugins/cursor.md](docs/plugins/cursor.md)           |
 | Google Antigravity | `.antigravity-plugin/` | `cp -r .antigravity-plugin ~/.gemini/config/plugins/code-cleanup`                           | [docs/plugins/antigravity.md](docs/plugins/antigravity.md) |

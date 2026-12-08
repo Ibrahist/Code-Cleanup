@@ -94,4 +94,28 @@ describe('multi-agent plugin packs and skill validation', () => {
     const scanOut = JSON.parse(scanRes.stdout) as { scan: { health: { score: number } } };
     expect(scanOut.scan.health.score).toBeGreaterThanOrEqual(0);
   });
+
+  it('places only manifests in .claude-plugin/ and puts Claude skills/ and commands/ at the plugin root', () => {
+    const claudeDirEntries = fs.readdirSync(path.join(ROOT, '.claude-plugin')).sort();
+    expect(claudeDirEntries).toEqual(['marketplace.json', 'plugin.json']);
+
+    const pluginManifest = JSON.parse(
+      fs.readFileSync(path.join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'),
+    ) as { skills: string; commands: string };
+    expect(fs.existsSync(path.resolve(ROOT, pluginManifest.skills))).toBe(true);
+    expect(fs.existsSync(path.resolve(ROOT, pluginManifest.commands))).toBe(true);
+
+    const marketplace = JSON.parse(
+      fs.readFileSync(path.join(ROOT, '.claude-plugin', 'marketplace.json'), 'utf8'),
+    ) as { plugins: Array<{ source: string }> };
+    for (const p of marketplace.plugins) {
+      const sourceRoot = path.resolve(ROOT, p.source);
+      expect(fs.existsSync(path.join(sourceRoot, '.claude-plugin', 'plugin.json'))).toBe(true);
+      expect(fs.existsSync(path.join(sourceRoot, 'skills', 'code-cleanup', 'SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(sourceRoot, 'commands', 'code-cleanup.md'))).toBe(true);
+    }
+
+    const claudeCmd = fs.readFileSync(path.join(ROOT, 'commands', 'code-cleanup.md'), 'utf8');
+    expect(claudeCmd).toContain('${CLAUDE_PLUGIN_ROOT}/skills/code-cleanup/scripts/');
+  });
 });

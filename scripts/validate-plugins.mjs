@@ -5,15 +5,15 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 const PLUGIN_PACKS = [
-  { dir: '.antigravity-plugin', manifest: 'plugin.json', type: 'json' },
-  { dir: '.claude-plugin', manifest: 'plugin.json', type: 'json' },
-  { dir: '.codex-plugin', manifest: 'plugin.json', type: 'json' },
-  { dir: '.cursor-plugin', manifest: 'plugin.json', type: 'json' },
-  { dir: '.devin-plugin', manifest: 'plugin.json', type: 'json' },
-  { dir: '.hermes-plugin', manifest: 'plugin.yaml', type: 'yaml' },
-  { dir: '.kimi-plugin', manifest: 'plugin.json', type: 'json' },
-  { dir: '.muse-plugin', manifest: 'plugin.json', type: 'json' },
-  { dir: '.opencode', manifest: 'package.json', type: 'json' },
+  { dir: '.antigravity-plugin', pluginRoot: '.antigravity-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.claude-plugin', pluginRoot: '.', manifest: 'plugin.json', type: 'json', manifestsOnlyInDir: true },
+  { dir: '.codex-plugin', pluginRoot: '.codex-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.cursor-plugin', pluginRoot: '.cursor-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.devin-plugin', pluginRoot: '.devin-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.hermes-plugin', pluginRoot: '.hermes-plugin', manifest: 'plugin.yaml', type: 'yaml' },
+  { dir: '.kimi-plugin', pluginRoot: '.kimi-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.muse-plugin', pluginRoot: '.muse-plugin', manifest: 'plugin.json', type: 'json' },
+  { dir: '.opencode', pluginRoot: '.opencode', manifest: 'package.json', type: 'json' },
 ];
 
 const FORBIDDEN_PATTERNS = [
@@ -92,9 +92,21 @@ function main() {
 
   for (const pack of PLUGIN_PACKS) {
     const packDir = path.join(ROOT, pack.dir);
+    const pluginRootDir = path.join(ROOT, pack.pluginRoot);
     if (!fs.existsSync(packDir)) {
       errors.push(`Missing plugin folder: ${pack.dir}`);
       continue;
+    }
+
+    if (pack.manifestsOnlyInDir) {
+      const entries = fs.readdirSync(packDir);
+      for (const entry of entries) {
+        if (entry !== 'plugin.json' && entry !== 'marketplace.json') {
+          errors.push(
+            `${pack.dir} must only contain manifests (found unexpected "${entry}"); skills/ and commands/ belong at the plugin root`,
+          );
+        }
+      }
     }
 
     const manifestPath = path.join(packDir, pack.manifest);
@@ -123,28 +135,30 @@ function main() {
       );
     }
 
-    // Verify relative path references in JSON manifests exist
+    // Verify relative path references in JSON manifests exist relative to pluginRootDir
     for (const pathKey of ['skills', 'commands', 'rules', 'main']) {
       const val = parsed[pathKey];
       if (typeof val === 'string' && val.startsWith('./')) {
-        const target = path.resolve(packDir, val);
+        const target = path.resolve(pluginRootDir, val);
         if (!fs.existsSync(target)) {
-          errors.push(`${pack.dir}/${pack.manifest} references missing path "${val}"`);
+          errors.push(
+            `${pack.dir}/${pack.manifest} references missing path "${val}" (resolved to ${path.relative(ROOT, target)})`,
+          );
         }
       }
     }
 
-    if (!fs.existsSync(path.join(packDir, 'README.md'))) {
+    if (!pack.manifestsOnlyInDir && !fs.existsSync(path.join(packDir, 'README.md'))) {
       errors.push(`Missing README.md in ${pack.dir}`);
     }
 
-    const fullSkill = path.join(packDir, 'skills', 'code-cleanup', 'SKILL.md');
-    const scanSkill = path.join(packDir, 'skills', 'code-cleanup-scan', 'SKILL.md');
+    const fullSkill = path.join(pluginRootDir, 'skills', 'code-cleanup', 'SKILL.md');
+    const scanSkill = path.join(pluginRootDir, 'skills', 'code-cleanup-scan', 'SKILL.md');
     if (!fs.existsSync(fullSkill)) {
-      errors.push(`Missing skills/code-cleanup/SKILL.md in ${pack.dir}`);
+      errors.push(`Missing skills/code-cleanup/SKILL.md in ${pack.pluginRoot}`);
     }
     if (!fs.existsSync(scanSkill)) {
-      errors.push(`Missing skills/code-cleanup-scan/SKILL.md in ${pack.dir}`);
+      errors.push(`Missing skills/code-cleanup-scan/SKILL.md in ${pack.pluginRoot}`);
     }
     for (const reqScript of [
       'skills/code-cleanup/scripts/detect-stack.mjs',
@@ -152,8 +166,8 @@ function main() {
       'skills/code-cleanup/scripts/run-scan.mjs',
       'skills/code-cleanup/scripts/scanner/index.js',
     ]) {
-      if (!fs.existsSync(path.join(packDir, reqScript))) {
-        errors.push(`Missing bundled script ${reqScript} in ${pack.dir}`);
+      if (!fs.existsSync(path.join(pluginRootDir, reqScript))) {
+        errors.push(`Missing bundled script ${reqScript} in ${pack.pluginRoot}`);
       }
     }
 
@@ -166,6 +180,28 @@ function main() {
         const mkt = JSON.parse(fs.readFileSync(mktPath, 'utf8'));
         if (mkt.version !== expectedVersion) {
           errors.push(`.claude-plugin/marketplace.json version mismatch`);
+        }
+        if (!Array.isArray(mkt.plugins) || mkt.plugins.length === 0) {
+          errors.push('.claude-plugin/marketplace.json must declare at least one plugin');
+        } else {
+          for (const entry of mkt.plugins) {
+            if (typeof entry.source !== 'string' || !entry.source.trim()) {
+              errors.push('.claude-plugin/marketplace.json plugin entry missing "source"');
+              continue;
+            }
+            const sourceRoot = path.resolve(ROOT, entry.source);
+            if (!fs.existsSync(sourceRoot)) {
+              errors.push(`.claude-plugin/marketplace.json source "${entry.source}" does not exist`);
+              continue;
+            }
+            for (const req of ['.claude-plugin/plugin.json', 'skills', 'commands']) {
+              if (!fs.existsSync(path.join(sourceRoot, req))) {
+                errors.push(
+                  `.claude-plugin/marketplace.json source "${entry.source}" missing "${req}"`,
+                );
+              }
+            }
+          }
         }
       }
     }
@@ -192,17 +228,25 @@ function main() {
     }
 
     // Scan files inside pack for forbidden secrets/local paths, broken repo-only paths, and verify bundled script refs
-    const files = collectFiles(packDir);
+    const filesToScan = pack.manifestsOnlyInDir
+      ? [
+          ...collectFiles(packDir),
+          ...(fs.existsSync(path.join(pluginRootDir, 'skills'))
+            ? collectFiles(path.join(pluginRootDir, 'skills'))
+            : []),
+          ...(fs.existsSync(path.join(pluginRootDir, 'commands'))
+            ? collectFiles(path.join(pluginRootDir, 'commands'))
+            : []),
+        ]
+      : collectFiles(packDir);
     let hasScriptRef = false;
-    for (const file of files) {
+    for (const file of filesToScan) {
       const text = fs.readFileSync(file, 'utf8');
       if (text.includes('run-scan.mjs') || text.includes('detect-stack.mjs')) {
         hasScriptRef = true;
       }
       if (text.includes('node skill/code-cleanup/scripts/')) {
-        errors.push(
-          `Hardcoded monorepo-only script path found in ${path.relative(ROOT, file)}`,
-        );
+        errors.push(`Hardcoded monorepo-only script path found in ${path.relative(ROOT, file)}`);
       }
       for (const pat of FORBIDDEN_PATTERNS) {
         if (pat.test(text)) {

@@ -239,7 +239,8 @@ function buildGeneratedFiles() {
     ),
   );
 
-  // 2. .claude-plugin
+  // 2. .claude-plugin (Claude Code spec: only manifests belong inside .claude-plugin/;
+  //    skills/ and commands/ live at the plugin root referenced by marketplace.json source)
   addFile(
     '.claude-plugin/plugin.json',
     JSON.stringify(
@@ -272,7 +273,7 @@ function buildGeneratedFiles() {
             name: cfg.name,
             version,
             description: cfg.description,
-            source: '.',
+            source: './',
             license: cfg.license,
             keywords: cfg.keywords,
           },
@@ -283,26 +284,14 @@ function buildGeneratedFiles() {
     ) + '\n',
   );
   const claudeScriptPrefix = '${CLAUDE_PLUGIN_ROOT}/skills/code-cleanup/scripts';
-  syncSkillCopy('.claude-plugin', {
+  syncSkillCopy('', {
     skillScriptPrefix: claudeScriptPrefix,
     scanScriptPrefix: claudeScriptPrefix,
   });
+  addFile('commands/code-cleanup.md', fullCommandMd(['name: code-cleanup'], claudeScriptPrefix));
   addFile(
-    '.claude-plugin/commands/code-cleanup.md',
-    fullCommandMd(['name: code-cleanup'], claudeScriptPrefix),
-  );
-  addFile(
-    '.claude-plugin/commands/code-cleanup-scan.md',
+    'commands/code-cleanup-scan.md',
     scanCommandMd(['name: code-cleanup-scan'], claudeScriptPrefix),
-  );
-  addFile(
-    '.claude-plugin/README.md',
-    makeReadme(
-      'Claude Code',
-      'claude --plugin-dir ./.claude-plugin',
-      '- Run `/code-cleanup` for full workflow or `/code-cleanup-scan` for dry-run scan.',
-      'claude plugin uninstall code-cleanup',
-    ),
   );
 
   // 3. .codex-plugin
@@ -607,9 +596,19 @@ function buildGeneratedFiles() {
 }
 
 const expectedFiles = buildGeneratedFiles();
+const OBSOLETE_CLAUDE_ENTRIES = [
+  '.claude-plugin/skills',
+  '.claude-plugin/commands',
+  '.claude-plugin/README.md',
+];
 
 if (CHECK_MODE) {
   const errors = [];
+  for (const stale of OBSOLETE_CLAUDE_ENTRIES) {
+    if (fs.existsSync(path.join(ROOT, stale))) {
+      errors.push(`Stale non-manifest path inside .claude-plugin/: ${stale}`);
+    }
+  }
   for (const [relPath, expectedContent] of expectedFiles.entries()) {
     const absPath = path.join(ROOT, relPath);
     if (!fs.existsSync(absPath)) {
@@ -628,6 +627,9 @@ if (CHECK_MODE) {
   }
   console.log(`Plugin sync check passed (${expectedFiles.size} files up to date).`);
 } else {
+  for (const stale of OBSOLETE_CLAUDE_ENTRIES) {
+    fs.rmSync(path.join(ROOT, stale), { recursive: true, force: true });
+  }
   for (const [relPath, content] of expectedFiles.entries()) {
     const absPath = path.join(ROOT, relPath);
     fs.mkdirSync(path.dirname(absPath), { recursive: true });

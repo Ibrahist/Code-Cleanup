@@ -13,6 +13,8 @@ export default tseslint.config(
       '**/fixtures/**',
       'samples/**',
       'skill/code-cleanup/scripts/scanner/**',
+      'skills/**',
+      'commands/**',
       '.antigravity-plugin/**',
       '.claude-plugin/**',
       '.codex-plugin/**',
