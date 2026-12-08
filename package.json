@@ -9,7 +9,7 @@
     "url": "https://github.com/code-cleanup/code-cleanup"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "scripts": {
     "build": "pnpm --filter @code-cleanup/scanner build && pnpm --filter @code-cleanup/web build",

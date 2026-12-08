@@ -269,7 +269,7 @@ node scripts/package-skill.mjs             # Build release zips under dist-relea
 
 ```mermaid
 flowchart LR
-  PR["PR / Push to main"] --> Lint["lint-typecheck (Node 20 & 22)"]
+  PR["PR / Push to main"] --> Lint["lint-typecheck (Node 22)"]
   Lint --> Unit["unit (Vitest >=80% scanner coverage)"]
   Unit --> Build["build (scanner + web + worker)"]
   Build --> Skill["skill-validate"]
@@ -284,7 +284,7 @@ flowchart LR
 
 ## GitHub Branch Protection & Secrets Checklist
 
-- **Branch Protection (`main`)**: Require PR before merging, >= 1 approval, linear history, disallow force pushes, require passing checks: `lint-typecheck (20)`, `lint-typecheck (22)`, `unit (20)`, `unit (22)`, `build`, `skill-validate`, `plugins-validate`, `e2e`, `docker-build`, `codeql`, `gitleaks`, `pnpm-audit`, `trivy`.
+- **Branch Protection (`main`)**: Require PR before merging, >= 1 approval, linear history, disallow force pushes, require passing checks: `lint-typecheck (22)`, `unit (22)`, `build`, `skill-validate`, `plugins-validate`, `e2e`, `docker-build`, `codeql`, `gitleaks`, `pnpm-audit`, `trivy`.
 - **GitHub Environments**: `staging` and `production` (configure Required Reviewers on `production`).
 - **Secrets**: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `AUTH_SECRET`, `DATABASE_URL`, and optional `ANTHROPIC_API_KEY`, `NPM_TOKEN`.
 
