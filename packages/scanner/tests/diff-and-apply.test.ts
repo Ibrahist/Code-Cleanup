@@ -78,6 +78,55 @@ describe('diff generation and applySafeFixes', () => {
     expect(applied).toBe(after);
   });
 
+  it('round-trips diffs containing -- , ++ , @@ lines and final-newline variations without corruption', () => {
+    const trickyCases: Array<[string, string]> = [
+      ['-- old SQL comment\nkeep\n', '++ added prefix\nkeep\n'],
+      ['--- already dashes\nline2\n', '+++ already pluses\nline2\n'],
+      ['@@ -1,1 +1,1 @@ fake header\nbody\n', '@@ -2,2 +2,2 @@ updated\nbody\n'],
+      ['line1\nline2\n', 'line1\nline2'],
+      ['line1\nline2', 'line1\nline2\n'],
+      ['line1\nline2', 'line1\nline3'],
+      ['-- single line without newline', '++ replaced without newline'],
+    ];
+
+    for (const [before, after] of trickyCases) {
+      const diff = createUnifiedDiff('src/tricky.txt', before, after);
+      const patched = applyUnifiedDiffText(before, diff);
+      expect(patched).toBe(after);
+    }
+
+    // Seeded deterministic pseudo-random round-trip fuzzing with -- / ++ / @@ prefixes
+    let seed = 42;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const alphabet = [
+      '-- sql comment',
+      '++ increment',
+      '--- divider',
+      '+++ header',
+      '@@ -1,2 +1,2 @@',
+      'const x = 1;',
+      '',
+      '  indented',
+    ];
+    const makeDoc = () => {
+      const len = 1 + Math.floor(rand() * 14);
+      const lines = Array.from({ length: len }, () => alphabet[Math.floor(rand() * alphabet.length)]!);
+      return lines.join('\n') + (rand() > 0.5 ? '\n' : '');
+    };
+
+    for (let trial = 0; trial < 300; trial++) {
+      const before = makeDoc();
+      const after = makeDoc();
+      if (before === after) continue;
+      const diff = createUnifiedDiff('src/fuzz.txt', before, after);
+      const patched = applyUnifiedDiffText(before, diff);
+      expect(patched, `round-trip failed on trial ${trial}`).toBe(after);
+    }
+  });
+
   it('refuses to run on a dirty git tree', () => {
     const dir = createTempGitProject();
     fs.writeFileSync(path.join(dir, 'dirty.txt'), 'uncommitted\n', 'utf8');

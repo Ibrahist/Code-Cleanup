@@ -318,7 +318,8 @@ function applySelectiveRuffFixes(
 }
 
 /**
- * Apply a single unified diff to file text in memory. Returns null if hunks do not match cleanly.
+ * Apply a single unified diff to file text in memory using the line counts in each @@ header.
+ * Returns null if hunks do not match cleanly or are truncated.
  */
 export function applyUnifiedDiffText(original: string, diffText: string): string | null {
   const lines = original.split(/\r?\n/);
@@ -337,33 +338,58 @@ export function applyUnifiedDiffText(original: string, diffText: string): string
       continue;
     }
 
-    const hunkStartOld = Math.max(0, Number.parseInt(match[1] ?? '1', 10) - 1);
+    const oldStart = Number.parseInt(match[1] ?? '1', 10);
+    const oldCount = match[2] !== undefined ? Number.parseInt(match[2], 10) : 1;
+    const newCount = match[4] !== undefined ? Number.parseInt(match[4], 10) : 1;
+
+    const hunkStartOld = oldCount === 0 ? Math.max(0, oldStart) : Math.max(0, oldStart - 1);
+    if (hunkStartOld < srcIdx || hunkStartOld > lines.length) {
+      return null;
+    }
+
     while (srcIdx < hunkStartOld && srcIdx < lines.length) {
       result.push(lines[srcIdx]!);
       srcIdx++;
     }
 
+    let oldRemaining = oldCount;
+    let newRemaining = newCount;
     i++;
-    while (i < diffLines.length) {
+
+    while (oldRemaining > 0 || newRemaining > 0) {
+      if (i >= diffLines.length) {
+        return null;
+      }
       const hLine = diffLines[i] ?? '';
-      if (hLine.startsWith('@@') || hLine.startsWith('--- ') || hLine.startsWith('+++ ')) {
-        break;
+      if (hLine.startsWith('\\')) {
+        // Metadata line such as "\ No newline at end of file"
+        i++;
+        continue;
       }
       if (hLine.startsWith(' ')) {
+        if (oldRemaining <= 0 || newRemaining <= 0) return null;
         const expected = hLine.slice(1);
         if (lines[srcIdx] !== expected) {
           return null;
         }
         result.push(lines[srcIdx]!);
         srcIdx++;
+        oldRemaining--;
+        newRemaining--;
       } else if (hLine.startsWith('-')) {
+        if (oldRemaining <= 0) return null;
         const expected = hLine.slice(1);
         if (lines[srcIdx] !== expected) {
           return null;
         }
         srcIdx++;
+        oldRemaining--;
       } else if (hLine.startsWith('+')) {
+        if (newRemaining <= 0) return null;
         result.push(hLine.slice(1));
+        newRemaining--;
+      } else {
+        return null;
       }
       i++;
     }
