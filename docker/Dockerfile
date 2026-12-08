@@ -18,6 +18,7 @@ COPY tsconfig.base.json ./
 COPY packages/scanner ./packages/scanner
 COPY apps/web ./apps/web
 COPY skill ./skill
+COPY scripts/stage-worker-deps.mjs ./scripts/stage-worker-deps.mjs
 RUN pnpm --filter @code-cleanup/scanner build \
   && pnpm --filter @code-cleanup/web build
 
@@ -27,8 +28,12 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
-RUN apt-get update && apt-get install -y --no-install-recommends git curl \
+RUN corepack enable && corepack prepare pnpm@10.6.5 --activate \
+  && apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
+  && git config --system --add safe.directory '*' \
+  && npm install -g --no-audit --no-fund eslint prettier knip depcheck madge jscpd typescript \
+  && npm cache clean --force \
   && groupadd --system --gid 1001 nodejs \
   && useradd --system --uid 1001 --gid nodejs nextjs
 
@@ -40,7 +45,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/packages/scanner/dist ./packages/
 COPY --from=builder --chown=nextjs:nodejs /app/packages/scanner/package.json ./packages/scanner/package.json
 COPY --from=builder --chown=nextjs:nodejs /app/skill ./skill
 
-RUN mkdir -p /app/data && chown -R nextjs:nodejs /app/data
+RUN mkdir -p /app/data /projects && chown -R nextjs:nodejs /app/data /projects
 
 USER nextjs
 EXPOSE 3000

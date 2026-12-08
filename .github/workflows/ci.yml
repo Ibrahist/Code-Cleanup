@@ -141,6 +141,76 @@ jobs:
         with:
           context: .
           file: docker/Dockerfile
+          load: true
           push: false
+          tags: code-cleanup:ci-test
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Smoke-test Docker image with a real scan
+        run: |
+          set -euo pipefail
+          TMP_PROJECTS=$(mktemp -d)
+          mkdir -p "$TMP_PROJECTS/demo"
+          cat > "$TMP_PROJECTS/demo/package.json" <<'EOF'
+          {"name":"docker-smoke-demo","type":"module","scripts":{"test":"node -e \"process.exit(0)\""}}
+          EOF
+          cat > "$TMP_PROJECTS/demo/eslint.config.mjs" <<'EOF'
+          export default [{ rules: { 'prefer-const': 'error' } }];
+          EOF
+          cat > "$TMP_PROJECTS/demo/index.js" <<'EOF'
+          let value = 1;
+          console.log(value);
+          EOF
+          git -C "$TMP_PROJECTS/demo" init -b main
+          git -C "$TMP_PROJECTS/demo" config user.email ci@example.com
+          git -C "$TMP_PROJECTS/demo" config user.name CI
+          git -C "$TMP_PROJECTS/demo" add .
+          git -C "$TMP_PROJECTS/demo" commit -m "init"
+          chmod -R a+rwX "$TMP_PROJECTS"
+
+          docker run -d --name ci-cleanup-smoke \
+            -p 127.0.0.1:3000:3000 \
+            -e CODE_CLEANUP_MODE=local \
+            -e ALLOWED_SCAN_ROOT=/projects \
+            -v "$TMP_PROJECTS:/projects" \
+            code-cleanup:ci-test
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3000/api/health
+
+          PROJECT_ID=$(curl -fsS -X POST http://127.0.0.1:3000/api/projects \
+            -H 'Content-Type: application/json' \
+            -H 'Origin: http://127.0.0.1:3000' \
+            -d '{"name":"docker-smoke-demo","path":"/projects/demo"}' \
+            | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.project.id);")
+
+          RUN_ID=$(curl -fsS -X POST http://127.0.0.1:3000/api/runs \
+            -H 'Content-Type: application/json' \
+            -H 'Origin: http://127.0.0.1:3000' \
+            -d "{\"projectId\":\"$PROJECT_ID\",\"dryRun\":true,\"runBaseline\":true}" \
+            | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.run.id);")
+
+          STATUS="queued"
+          for i in $(seq 1 60); do
+            RESP=$(curl -fsS "http://127.0.0.1:3000/api/runs/$RUN_ID")
+            STATUS=$(echo "$RESP" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.run.status);")
+            if [ "$STATUS" = "completed" ] || [ "$STATUS" = "failed" ]; then
+              echo "$RESP"
+              break
+            fi
+            sleep 1
+          done
+
+          test "$STATUS" = "completed"
+          FINDINGS_COUNT=$(echo "$RESP" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.findings.length);")
+          test "$FINDINGS_COUNT" -gt 0
+      - name: Cleanup Docker smoke container
+        if: always()
+        run: |
+          docker logs ci-cleanup-smoke || true
+          docker rm -f ci-cleanup-smoke || true

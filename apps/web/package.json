@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "build": "tsc -p tsconfig.worker.json && next build",
-    "build:worker": "tsc -p tsconfig.worker.json",
+    "build": "pnpm run build:worker && next build",
+    "build:worker": "tsc -p tsconfig.worker.json && node ../../scripts/stage-worker-deps.mjs",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
