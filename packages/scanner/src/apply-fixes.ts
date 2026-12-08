@@ -406,13 +406,34 @@ export function applyUnifiedDiffText(original: string, diffText: string): string
 }
 
 function getModifiedFilesFromGit(projectPath: string): string[] {
-  const status = execCommand('git', ['status', '--porcelain'], { cwd: projectPath });
-  if (status.exitCode !== 0) return [];
-  return status.stdout
-    .split(/\r?\n/)
-    .map((l) => l.trimEnd())
-    .filter((l) => l.length > 0)
-    .map((l) => l.slice(3).trim().replace(/^"|"$/g, ''));
+  // --untracked-files=no prevents build/test artifacts from being staged or committed;
+  // -z outputs NUL-separated unquoted paths and handles renames/copies unambiguously.
+  const status = execCommand('git', ['status', '--porcelain', '-z', '--untracked-files=no'], {
+    cwd: projectPath,
+  });
+  if (status.exitCode !== 0 || !status.stdout) return [];
+
+  const tokens = status.stdout.split('\0');
+  const files: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const entry = tokens[i];
+    if (!entry || entry.length < 4) continue;
+    const xy = entry.slice(0, 2);
+    const filePath = entry.slice(3);
+    if (filePath) files.push(filePath);
+    // In porcelain -z mode, renames (R) and copies (C) are followed by the original path token
+    if (xy.includes('R') || xy.includes('C')) {
+      const origPath = tokens[i + 1];
+      if (origPath) files.push(origPath);
+      i++;
+    }
+  }
+  return Array.from(new Set(files));
+}
+
+function cleanWorkingTree(projectPath: string): void {
+  execCommand('git', ['checkout', '--', '.'], { cwd: projectPath });
+  execCommand('git', ['clean', '-fd'], { cwd: projectPath });
 }
 
 function runToolFixesForGroup(
@@ -569,6 +590,10 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
       (options.baseline.ranTests || options.baseline.ranBuild),
   );
   const baseline = hasRecordedBaseline ? options.baseline! : runBaselineChecks(safePath, stack);
+  if (!hasRecordedBaseline) {
+    // Clean any untracked artifacts created by baseline test/build commands (tree was verified clean)
+    cleanWorkingTree(safePath);
+  }
   const canVerifyTests = baseline.ranTests && baseline.testsPassed;
   const canVerifyBuild = baseline.ranBuild && baseline.buildPassed;
   const canVerify = canVerifyTests || canVerifyBuild;
@@ -636,7 +661,7 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
 
     const runRes = runToolFixesForGroup(safePath, category, groupFindings, uniqueFiles);
     if (!runRes.ok) {
-      execCommand('git', ['checkout', '--', '.'], { cwd: safePath });
+      cleanWorkingTree(safePath);
       skippedIds.push(...groupIds);
       commits.push({
         category,
@@ -679,7 +704,7 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
     }
 
     if (modified.length > config.maxFilesPerCommit) {
-      execCommand('git', ['checkout', '--', '.'], { cwd: safePath });
+      cleanWorkingTree(safePath);
       skippedIds.push(...groupIds);
       commits.push({
         category,
@@ -701,6 +726,7 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
 
     if (commitRes.exitCode !== 0) {
       execCommand('git', ['reset', '--hard', 'HEAD'], { cwd: safePath });
+      execCommand('git', ['clean', '-fd'], { cwd: safePath });
       skippedIds.push(...groupIds);
       commits.push({
         category,
@@ -730,6 +756,7 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
 
     if (!verificationPassed) {
       execCommand('git', ['reset', '--hard', 'HEAD~1'], { cwd: safePath });
+      execCommand('git', ['clean', '-fd'], { cwd: safePath });
       revertedIds.push(...groupIds);
       commits.push({
         category,
@@ -755,6 +782,8 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
   }
 
   const final = runBaselineChecks(safePath, stack);
+  // Remove any untracked test/build outputs produced during final verification
+  execCommand('git', ['clean', '-fd'], { cwd: safePath });
 
   return {
     branch: branchRes.branch,

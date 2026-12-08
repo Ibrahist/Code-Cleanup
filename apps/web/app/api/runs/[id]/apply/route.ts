@@ -1,5 +1,10 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   applySafeFixes,
+  type ApplyFixesOptions,
+  type ApplyResult,
   type BaselineResult,
   type Bucket,
   type CleanupConfig,
@@ -14,9 +19,65 @@ import { isAuthorizedRequest } from '@/lib/auth';
 import { getDb } from '@/lib/db';
 import { getEnv } from '@/lib/env';
 import { logJson } from '@/lib/logger';
+import { tryAcquireProjectLock } from '@/lib/project-lock';
 import { validateRequestSecurity } from '@/lib/request-security';
 import { findings, projects, runs, settings } from '@/lib/schema';
 import { applyFixesSchema, cleanupConfigSchema } from '@/lib/zod-schemas';
+
+function resolveApplyWorkerPath(): string | null {
+  const candidates = [
+    path.resolve(process.cwd(), 'dist', 'worker', 'apply-worker.js'),
+    path.resolve(process.cwd(), 'apps', 'web', 'dist', 'worker', 'apply-worker.js'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+async function runApplyAsync(options: ApplyFixesOptions): Promise<ApplyResult> {
+  const workerPath = resolveApplyWorkerPath();
+  if (!workerPath || process.env.VITEST) {
+    return await new Promise<ApplyResult>((resolve, reject) => {
+      setImmediate(() => {
+        try {
+          resolve(applySafeFixes(options));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+  }
+
+  return await new Promise<ApplyResult>((resolve, reject) => {
+    const child = spawn(process.execPath, [workerPath], {
+      cwd: process.cwd(),
+      env: process.env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.on('error', (err) => reject(err));
+    child.on('close', (code) => {
+      if (code !== 0) {
+        reject(new Error(stderr.trim() || `Apply worker exited with code ${code}`));
+        return;
+      }
+      try {
+        resolve(JSON.parse(stdout) as ApplyResult);
+      } catch {
+        reject(new Error('Apply worker returned invalid JSON'));
+      }
+    });
+    child.stdin.end(JSON.stringify(options));
+  });
+}
 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   const rejected = validateRequestSecurity(req, { requireJsonBody: true });
@@ -96,17 +157,35 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     }
   }
 
+  const releaseLock = tryAcquireProjectLock(project.path);
+  if (!releaseLock) {
+    return NextResponse.json(
+      { error: 'An apply operation is already in progress for this project. Try again shortly.' },
+      { status: 409 },
+    );
+  }
+
   const env = getEnv();
-  const result = applySafeFixes({
-    projectPath: project.path,
-    allowedRoot: project.gitUrl ? undefined : env.resolvedAllowedRoot,
-    findings: scannerFindings,
-    approvedIds: parsed.data.findingIds,
-    branchName: parsed.data.branchName,
-    baseline,
-    configOverrides,
-    allowUnverified: parsed.data.allowUnverified,
-  });
+  let result: ApplyResult;
+  try {
+    result = await runApplyAsync({
+      projectPath: project.path,
+      allowedRoot: project.gitUrl ? undefined : env.resolvedAllowedRoot,
+      findings: scannerFindings,
+      approvedIds: parsed.data.findingIds,
+      branchName: parsed.data.branchName,
+      baseline,
+      configOverrides,
+      allowUnverified: parsed.data.allowUnverified,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Failed to apply fixes' },
+      { status: 500 },
+    );
+  } finally {
+    releaseLock();
+  }
 
   if (result.error) {
     return NextResponse.json({ error: result.error, result }, { status: 409 });

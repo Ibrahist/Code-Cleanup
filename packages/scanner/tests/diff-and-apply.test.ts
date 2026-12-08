@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { applySafeFixes, applyUnifiedDiffText } from '../src/apply-fixes.js';
+import { ensureCleanupBranch } from '../src/check-clean-tree.js';
 import { createUnifiedDiff } from '../src/diff.js';
 import { execCommand } from '../src/exec.js';
 import { runScan } from '../src/run-scan.js';
@@ -616,5 +617,66 @@ process.exit(1);
     expect(fs.readFileSync(path.join(dir, 'src', 'index.js'), 'utf8').replace(/\r\n/g, '\n')).toBe(
       after,
     );
+  });
+
+  it('does not commit untracked files produced by tests/build and cleans untracked files on rollback', () => {
+    // Baseline/test script creates an untracked artifact file every time it runs
+    const dir = createTempGitProject(
+      `const fs=require("fs");
+fs.writeFileSync("test-artifact.tmp", "generated-during-test\\n");
+if(!fs.readFileSync("src/index.js","utf8").includes("const a = 1;")) process.exit(1);`,
+    );
+    const before = fs.readFileSync(path.join(dir, 'src', 'index.js'), 'utf8');
+    const after = 'const a = 2;\nconsole.log(a);\n';
+    const diff = createUnifiedDiff('src/index.js', before, after);
+
+    const finding: Finding = {
+      id: 'f-untracked-rollback',
+      tool: 'eslint',
+      category: 'lint',
+      file: 'src/index.js',
+      line: 1,
+      rule: 'prefer-const',
+      message: 'breaks test and leaves untracked file',
+      severity: 'warning',
+      bucket: 'SAFE',
+      autoFixable: true,
+      status: 'approved',
+      diff,
+    };
+
+    const res = applySafeFixes({
+      projectPath: dir,
+      findings: [finding],
+      approvedIds: ['f-untracked-rollback'],
+      branchName: 'cleanup/untracked-check',
+    });
+
+    expect(res.revertedIds).toEqual(['f-untracked-rollback']);
+    // Untracked artifact must NOT have been committed or left behind in the working tree
+    const logFiles = execCommand('git', ['ls-files'], { cwd: dir }).stdout;
+    expect(logFiles).not.toContain('test-artifact.tmp');
+    expect(fs.existsSync(path.join(dir, 'test-artifact.tmp'))).toBe(false);
+  });
+
+  it('creates a new suffixed branch instead of reusing a stale cleanup/<date> branch from an older commit', () => {
+    const dir = createTempGitProject();
+    // Create default cleanup branch at initial commit
+    const first = ensureCleanupBranch(dir);
+    expect(first.created).toBe(true);
+    const oldBranch = first.branch;
+
+    // Go back to main and advance main with a new commit
+    execCommand('git', ['checkout', 'main'], { cwd: dir });
+    fs.writeFileSync(path.join(dir, 'new-feature.js'), 'export const n = 1;\n', 'utf8');
+    execCommand('git', ['add', 'new-feature.js'], { cwd: dir });
+    execCommand('git', ['commit', '-m', 'newer commit on main'], { cwd: dir });
+
+    // Calling ensureCleanupBranch without an explicit branch must NOT jump back to stale oldBranch
+    const second = ensureCleanupBranch(dir);
+    expect(second.error).toBeUndefined();
+    expect(second.created).toBe(true);
+    expect(second.branch).toBe(`${oldBranch}-2`);
+    expect(fs.existsSync(path.join(dir, 'new-feature.js'))).toBe(true);
   });
 });

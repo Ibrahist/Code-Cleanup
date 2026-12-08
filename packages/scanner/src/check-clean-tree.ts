@@ -77,33 +77,79 @@ export function formatCleanupBranchName(date: Date = new Date()): string {
 
 /**
  * Ensure the repository is on a dedicated cleanup/<date> branch before applying edits.
+ * Refuses to jump onto a stale branch pointing at a different commit than HEAD; when no
+ * explicit branch name is provided, appends a numeric suffix (-2, -3, ...) from current HEAD.
  */
 export function ensureCleanupBranch(
   projectPath: string,
   requestedBranch?: string,
 ): { branch: string; created: boolean; error?: string } {
-  const target = requestedBranch?.trim() || formatCleanupBranchName();
+  const explicit = Boolean(requestedBranch?.trim());
+  const baseTarget = requestedBranch?.trim() || formatCleanupBranchName();
 
   const current = execCommand('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
     cwd: projectPath,
   });
-  if (current.exitCode === 0 && current.stdout.trim() === target) {
-    return { branch: target, created: false };
+  if (current.exitCode === 0 && current.stdout.trim() === baseTarget) {
+    return { branch: baseTarget, created: false };
   }
 
-  const exists = execCommand('git', ['rev-parse', '--verify', target], {
-    cwd: projectPath,
-  });
-  if (exists.exitCode === 0) {
-    const checkout = execCommand('git', ['checkout', target], { cwd: projectPath });
-    if (checkout.exitCode !== 0) {
+  const headShaRes = execCommand('git', ['rev-parse', 'HEAD'], { cwd: projectPath });
+  const headSha = headShaRes.exitCode === 0 ? headShaRes.stdout.trim() : null;
+
+  const branchShaOf = (name: string): string | null => {
+    const res = execCommand('git', ['rev-parse', '--verify', `refs/heads/${name}`], {
+      cwd: projectPath,
+    });
+    return res.exitCode === 0 ? res.stdout.trim() : null;
+  };
+
+  let target = baseTarget;
+  const existingSha = branchShaOf(target);
+
+  if (existingSha) {
+    if (headSha && existingSha === headSha) {
+      const checkout = execCommand('git', ['checkout', target], { cwd: projectPath });
+      if (checkout.exitCode !== 0) {
+        return {
+          branch: target,
+          created: false,
+          error: checkout.stderr.trim() || `Failed to checkout branch ${target}`,
+        };
+      }
+      return { branch: target, created: false };
+    }
+
+    if (explicit) {
       return {
         branch: target,
         created: false,
-        error: checkout.stderr.trim() || `Failed to checkout branch ${target}`,
+        error: `Branch "${target}" already exists at a different commit (${existingSha.slice(0, 7)} vs HEAD ${headSha?.slice(0, 7) ?? 'unknown'}). Choose a new branch name or delete/rebase the old branch first.`,
       };
     }
-    return { branch: target, created: false };
+
+    // Auto-generated cleanup/<date> branch is stale; pick the next available suffix from HEAD
+    let suffix = 2;
+    while (suffix < 1000) {
+      const candidate = `${baseTarget}-${suffix}`;
+      const candSha = branchShaOf(candidate);
+      if (!candSha) {
+        target = candidate;
+        break;
+      }
+      if (headSha && candSha === headSha) {
+        const checkout = execCommand('git', ['checkout', candidate], { cwd: projectPath });
+        if (checkout.exitCode !== 0) {
+          return {
+            branch: candidate,
+            created: false,
+            error: checkout.stderr.trim() || `Failed to checkout branch ${candidate}`,
+          };
+        }
+        return { branch: candidate, created: false };
+      }
+      suffix++;
+    }
   }
 
   const create = execCommand('git', ['checkout', '-b', target], { cwd: projectPath });

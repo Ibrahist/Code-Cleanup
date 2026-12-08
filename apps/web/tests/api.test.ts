@@ -359,5 +359,25 @@ describe('API route handlers', () => {
     // Saved DB setting maxFilesPerCommit=1 must be passed as configOverrides and enforced
     expect(applyBody.result.skippedIds).toEqual(['f-a', 'f-b']);
     expect(applyBody.result.commits[0]?.message).toContain('limit 1');
+
+    // Concurrent apply on the same project while lock is held must return 409 Conflict
+    const { tryAcquireProjectLock } = await import('../lib/project-lock');
+    const holdLock = tryAcquireProjectLock(repoDir);
+    expect(holdLock).not.toBeNull();
+    try {
+      const concurrentRes = await postApply(
+        new Request(`http://localhost/api/runs/${runId}/apply`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ findingIds: ['f-a'] }),
+        }),
+        { params: Promise.resolve({ id: runId }) },
+      );
+      expect(concurrentRes.status).toBe(409);
+      const concurrentBody = (await concurrentRes.json()) as { error: string };
+      expect(concurrentBody.error).toMatch(/already in progress/i);
+    } finally {
+      holdLock?.();
+    }
   });
 });
