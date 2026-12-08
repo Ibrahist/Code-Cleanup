@@ -1,9 +1,8 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { and, eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
-import { isAuthorizedRequest } from '@/lib/auth';
+import { getCurrentAuthStatus } from '@/lib/auth';
+import { readCodeExcerpt } from '@/lib/code-excerpt';
 import { getDb } from '@/lib/db';
 import { getEnv } from '@/lib/env';
 import { logJson } from '@/lib/logger';
@@ -12,32 +11,20 @@ import { validateRequestSecurity } from '@/lib/request-security';
 import { findings, projects, runs } from '@/lib/schema';
 import { explainSchema } from '@/lib/zod-schemas';
 
-function readCodeExcerpt(projectPath: string, relFile: string, line: number | null): string {
-  const target = path.resolve(projectPath, relFile);
-  if (!target.startsWith(path.resolve(projectPath))) return '';
-  if (!fs.existsSync(target)) return '';
-  try {
-    const lines = fs.readFileSync(target, 'utf8').split(/\r?\n/);
-    const center = Math.max(1, line ?? 1);
-    const start = Math.max(0, center - 12);
-    const end = Math.min(lines.length, center + 12);
-    return lines
-      .slice(start, end)
-      .map((l, idx) => `${start + idx + 1}: ${l}`)
-      .join('\n');
-  } catch {
-    return '';
-  }
-}
-
 export async function POST(req: Request) {
   const rejected = validateRequestSecurity(req, { requireJsonBody: true });
   if (rejected) return rejected;
-  if (!(await isAuthorizedRequest())) {
+
+  const authStatus = await getCurrentAuthStatus();
+  if (!authStatus.authorized) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const clientKey = req.headers.get('x-forwarded-for') ?? 'local';
+  // Never trust spoofable client headers (e.g. x-forwarded-for) for rate limiting.
+  const clientKey =
+    authStatus.mode === 'hosted'
+      ? (authStatus.user?.login ?? authStatus.user?.email ?? 'authenticated')
+      : 'local';
   const rate = checkRateLimit(`explain:${clientKey}`, 15, 60_000);
   if (!rate.allowed) {
     return NextResponse.json(

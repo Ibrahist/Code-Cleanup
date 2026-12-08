@@ -593,4 +593,52 @@ describe('API route handlers', () => {
     expect(crashRow?.status).toBe('failed');
     expect(crashRow?.error).toMatch(/boom crash|exited/i);
   });
+
+  it('ignores spoofed x-forwarded-for on /api/explain rate limit and blocks prefix/symlink escapes in readCodeExcerpt', async () => {
+    // Rotating x-forwarded-for must NOT bypass the 15 req/min limit
+    for (let i = 0; i < 15; i++) {
+      const r = await postExplain(
+        new Request('http://localhost/api/explain', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `203.0.113.${i + 1}` },
+          body: JSON.stringify({ runId: 'r1', findingId: 'f1' }),
+        }),
+      );
+      expect(r.status).toBe(200);
+    }
+    const blocked = await postExplain(
+      new Request('http://localhost/api/explain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.99' },
+        body: JSON.stringify({ runId: 'r1', findingId: 'f1' }),
+      }),
+    );
+    expect(blocked.status).toBe(429);
+
+    // Sibling prefix escape (e.g. "proj" vs "proj-secret") must be rejected
+    const { readCodeExcerpt } = await import('../lib/code-excerpt');
+    expect(typeof readCodeExcerpt).toBe('function');
+
+    const projDir = path.join(tmpRoot, 'proj');
+    const siblingDir = path.join(tmpRoot, 'proj-secret');
+    fs.mkdirSync(projDir, { recursive: true });
+    fs.mkdirSync(siblingDir, { recursive: true });
+    const secretFile = path.join(siblingDir, 'keys.txt');
+    fs.writeFileSync(secretFile, 'TOP_SECRET_VALUE\n', 'utf8');
+
+    expect(readCodeExcerpt(projDir, '../proj-secret/keys.txt', 1)).toBe('');
+
+    // Symlink inside project pointing outside must also be rejected (if OS allows symlinks)
+    const linkPath = path.join(projDir, 'escape-link.txt');
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(secretFile, linkPath);
+      symlinkCreated = true;
+    } catch {
+      // Windows without Developer Mode may disallow file symlinks
+    }
+    if (symlinkCreated) {
+      expect(readCodeExcerpt(projDir, 'escape-link.txt', 1)).toBe('');
+    }
+  });
 });
