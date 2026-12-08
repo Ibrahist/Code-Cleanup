@@ -3,11 +3,14 @@ import { eq } from 'drizzle-orm';
 import { isAuthorizedRequest } from '@/lib/auth';
 import { getDb } from '@/lib/db';
 import { scanQueue } from '@/lib/queue';
+import { validateRequestSecurity } from '@/lib/request-security';
 import { runs } from '@/lib/schema';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
+  const rejected = validateRequestSecurity(req);
+  if (rejected) return rejected;
   if (!(await isAuthorizedRequest())) {
     return new Response('Unauthorized', { status: 401 });
   }

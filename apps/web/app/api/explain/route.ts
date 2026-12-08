@@ -7,6 +7,7 @@ import { isAuthorizedRequest } from '@/lib/auth';
 import { getDb } from '@/lib/db';
 import { getEnv } from '@/lib/env';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { validateRequestSecurity } from '@/lib/request-security';
 import { findings, projects, runs } from '@/lib/schema';
 import { explainSchema } from '@/lib/zod-schemas';
 
@@ -29,6 +30,8 @@ function readCodeExcerpt(projectPath: string, relFile: string, line: number | nu
 }
 
 export async function POST(req: Request) {
+  const rejected = validateRequestSecurity(req, { requireJsonBody: true });
+  if (rejected) return rejected;
   if (!(await isAuthorizedRequest())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

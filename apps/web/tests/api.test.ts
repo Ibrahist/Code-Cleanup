@@ -72,7 +72,7 @@ describe('API route handlers', () => {
     const createRes = await postProject(createReq);
     expect(createRes.status).toBe(201);
 
-    const listRes = await getProjects();
+    const listRes = await getProjects(new Request('http://localhost/api/projects'));
     const listBody = (await listRes.json()) as { projects: Array<{ name: string }> };
     expect(listBody.projects.some((p) => p.name === 'valid-repo')).toBe(true);
   });
@@ -127,5 +127,72 @@ describe('API route handlers', () => {
       }),
     );
     expect(limited.status).toBe(429);
+  });
+
+  it('rejects non-JSON Content-Type, cross-site Origin, and unexpected Host in local mode', async () => {
+    const repoDir = path.join(process.env.ALLOWED_SCAN_ROOT!, 'csrf-repo');
+    fs.mkdirSync(repoDir);
+
+    // 1. text/plain Content-Type must be rejected
+    const plainRes = await postProject(
+      new Request('http://localhost:3000/api/projects', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain',
+          Host: 'localhost:3000',
+          Origin: 'http://localhost:3000',
+        },
+        body: JSON.stringify({ name: 'plain-attack', path: repoDir }),
+      }),
+    );
+    expect(plainRes.status).toBe(415);
+
+    // 2. Cross-site Origin must be rejected
+    const evilOriginRes = await postProject(
+      new Request('http://localhost:3000/api/projects', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Host: 'localhost:3000',
+          Origin: 'http://evil.example',
+        },
+        body: JSON.stringify({ name: 'origin-attack', path: repoDir }),
+      }),
+    );
+    expect(evilOriginRes.status).toBe(403);
+
+    // 3. Unexpected Host header (DNS rebinding) must be rejected on GET and POST
+    const evilHostPost = await postProject(
+      new Request('http://evil.example/api/projects', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Host: 'evil.example',
+        },
+        body: JSON.stringify({ name: 'host-attack', path: repoDir }),
+      }),
+    );
+    expect(evilHostPost.status).toBe(403);
+
+    const evilHostGet = await getProjects(
+      new Request('http://evil.example/api/projects', {
+        headers: { Host: 'evil.example' },
+      }),
+    );
+    expect(evilHostGet.status).toBe(403);
+
+    // 4. Same-origin loopback JSON request still succeeds
+    const validRes = await postProject(
+      new Request('http://127.0.0.1:3000/api/projects', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          Host: '127.0.0.1:3000',
+          Origin: 'http://127.0.0.1:3000',
+        },
+        body: JSON.stringify({ name: 'safe-local', path: repoDir }),
+      }),
+    );
+    expect(validRes.status).toBe(201);
   });
 });

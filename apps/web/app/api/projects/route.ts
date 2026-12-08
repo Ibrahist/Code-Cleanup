@@ -8,10 +8,13 @@ import { NextResponse } from 'next/server';
 import { isAuthorizedRequest } from '@/lib/auth';
 import { getDb } from '@/lib/db';
 import { getEnv } from '@/lib/env';
+import { validateRequestSecurity } from '@/lib/request-security';
 import { projects } from '@/lib/schema';
 import { createProjectSchema } from '@/lib/zod-schemas';
 
-export async function GET() {
+export async function GET(req: Request) {
+  const rejected = validateRequestSecurity(req);
+  if (rejected) return rejected;
   if (!(await isAuthorizedRequest())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -21,6 +24,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const rejected = validateRequestSecurity(req, { requireJsonBody: true });
+  if (rejected) return rejected;
   if (!(await isAuthorizedRequest())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

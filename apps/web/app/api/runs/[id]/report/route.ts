@@ -3,9 +3,12 @@ import { NextResponse } from 'next/server';
 import { isAuthorizedRequest } from '@/lib/auth';
 import { getDb } from '@/lib/db';
 import { renderMarkdownToPdfBuffer } from '@/lib/pdf';
+import { validateRequestSecurity } from '@/lib/request-security';
 import { projects, runs } from '@/lib/schema';
 
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
+  const rejected = validateRequestSecurity(req);
+  if (rejected) return rejected;
   if (!(await isAuthorizedRequest())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

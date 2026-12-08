@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { isAuthorizedRequest } from '@/lib/auth';
 import { getDb } from '@/lib/db';
+import { validateRequestSecurity } from '@/lib/request-security';
 import { findings, projects, runs } from '@/lib/schema';
 import { updateFindingStatusSchema } from '@/lib/zod-schemas';
 
@@ -14,7 +15,9 @@ function safeJsonParse<T>(raw: string | null): T | null {
   }
 }
 
-export async function GET(_req: Request, context: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
+  const rejected = validateRequestSecurity(req);
+  if (rejected) return rejected;
   if (!(await isAuthorizedRequest())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -45,6 +48,8 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
 }
 
 export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
+  const rejected = validateRequestSecurity(req, { requireJsonBody: true });
+  if (rejected) return rejected;
   if (!(await isAuthorizedRequest())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

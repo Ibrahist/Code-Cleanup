@@ -13,10 +13,13 @@ import { isAuthorizedRequest } from '@/lib/auth';
 import { getDb } from '@/lib/db';
 import { getEnv } from '@/lib/env';
 import { logJson } from '@/lib/logger';
+import { validateRequestSecurity } from '@/lib/request-security';
 import { findings, projects, runs } from '@/lib/schema';
 import { applyFixesSchema } from '@/lib/zod-schemas';
 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
+  const rejected = validateRequestSecurity(req, { requireJsonBody: true });
+  if (rejected) return rejected;
   if (!(await isAuthorizedRequest())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
