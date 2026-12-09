@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:22-bookworm-slim AS base
+FROM node:26-bookworm-slim AS base
 RUN corepack enable && corepack prepare pnpm@10.6.5 --activate
 WORKDIR /app
 
@@ -22,7 +22,7 @@ COPY scripts/stage-worker-deps.mjs ./scripts/stage-worker-deps.mjs
 RUN pnpm --filter @code-cleanup/scanner build \
   && pnpm --filter @code-cleanup/web build
 
-FROM node:22-bookworm-slim AS runner
+FROM node:26-bookworm-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
