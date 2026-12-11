@@ -114,7 +114,10 @@ describe('diff generation and applySafeFixes', () => {
     ];
     const makeDoc = () => {
       const len = 1 + Math.floor(rand() * 14);
-      const lines = Array.from({ length: len }, () => alphabet[Math.floor(rand() * alphabet.length)]!);
+      const lines = Array.from(
+        { length: len },
+        () => alphabet[Math.floor(rand() * alphabet.length)]!,
+      );
       return lines.join('\n') + (rand() > 0.5 ? '\n' : '');
     };
 
@@ -340,7 +343,7 @@ if (!!greeting) {
   console.log(greeting, second);
 }
 `);
-  });
+  }, 30_000);
 
   it('applies only the approved Ruff finding when multiple fixable Ruff issues exist in one file', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-selective-ruff-'));

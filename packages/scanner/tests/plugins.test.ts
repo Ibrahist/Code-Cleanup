@@ -67,7 +67,11 @@ describe('multi-agent plugin packs and skill validation', () => {
       JSON.stringify({ name: 'unrelated-app' }),
       'utf8',
     );
-    fs.writeFileSync(path.join(unrelatedProject, 'index.js'), 'const a = 1;\nconsole.log(a);\n', 'utf8');
+    fs.writeFileSync(
+      path.join(unrelatedProject, 'index.js'),
+      'const a = 1;\nconsole.log(a);\n',
+      'utf8',
+    );
 
     const detectRes = spawnSync(
       process.execPath,

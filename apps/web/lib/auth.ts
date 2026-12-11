@@ -46,9 +46,7 @@ export async function getAuthHandlers() {
 
   if (env.CODE_CLEANUP_MODE === 'hosted') {
     if (!env.AUTH_SECRET || !env.AUTH_GITHUB_ID || !env.AUTH_GITHUB_SECRET) {
-      throw new Error(
-        'Hosted mode requires AUTH_SECRET, AUTH_GITHUB_ID, and AUTH_GITHUB_SECRET.',
-      );
+      throw new Error('Hosted mode requires AUTH_SECRET, AUTH_GITHUB_ID, and AUTH_GITHUB_SECRET.');
     }
   }
 
@@ -112,7 +110,9 @@ export async function getCurrentAuthStatus(): Promise<{
     mode: 'hosted',
     authenticated,
     authorized,
-    user: user ? { name: user.name ?? null, email: user.email ?? null, login: user.login ?? null } : null,
+    user: user
+      ? { name: user.name ?? null, email: user.email ?? null, login: user.login ?? null }
+      : null,
   };
 }
 

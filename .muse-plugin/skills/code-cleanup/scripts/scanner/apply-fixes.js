@@ -11,7 +11,10 @@ function applyNonOverlappingEdits(original, edits) {
     let out = '';
     let cursor = 0;
     for (const edit of sorted) {
-        if (edit.start < cursor || edit.start < 0 || edit.end > original.length || edit.start > edit.end) {
+        if (edit.start < cursor ||
+            edit.start < 0 ||
+            edit.end > original.length ||
+            edit.start > edit.end) {
             continue;
         }
         out += original.slice(cursor, edit.start) + edit.text;
@@ -197,7 +200,10 @@ function applySelectiveRuffFixes(projectPath, ruffFindings) {
             const edits = [];
             for (const item of matchedEntries) {
                 for (const edit of item.fix?.edits ?? []) {
-                    if (!edit.location?.row || !edit.location?.column || !edit.end_location?.row || !edit.end_location?.column) {
+                    if (!edit.location?.row ||
+                        !edit.location?.column ||
+                        !edit.end_location?.row ||
+                        !edit.end_location?.column) {
                         continue;
                     }
                     const start = rowColToOffset(original, lineStarts, edit.location.row, edit.location.column);
@@ -214,7 +220,12 @@ function applySelectiveRuffFixes(projectPath, ruffFindings) {
         }
         else if (unapprovedFixableCount === 0) {
             const fileRules = Array.from(new Set(matchedEntries.map((m) => m.code).filter((c) => Boolean(c))));
-            const fixRes = execCommand(ruffBin, ['check', '--fix', ...(fileRules.length > 0 ? ['--select', fileRules.join(',')] : []), file], { cwd: projectPath });
+            const fixRes = execCommand(ruffBin, [
+                'check',
+                '--fix',
+                ...(fileRules.length > 0 ? ['--select', fileRules.join(',')] : []),
+                file,
+            ], { cwd: projectPath });
             if (fixRes.exitCode !== 0 && fixRes.exitCode !== 1) {
                 return { ok: false, message: fixRes.stderr.trim() || 'ruff check --fix failed' };
             }

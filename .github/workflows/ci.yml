@@ -209,6 +209,15 @@ jobs:
           test "$STATUS" = "completed"
           FINDINGS_COUNT=$(echo "$RESP" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.findings.length);")
           test "$FINDINGS_COUNT" -gt 0
+
+          SAFE_ID=$(echo "$RESP" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); const f=d.findings.find(x=>x.bucket==='SAFE'&&x.autoFixable); console.log(f?f.id:'');")
+          test -n "$SAFE_ID"
+          APPLY_RESP=$(curl -fsS -X POST "http://127.0.0.1:3000/api/runs/$RUN_ID/apply" \
+            -H 'Content-Type: application/json' \
+            -H 'Origin: http://127.0.0.1:3000' \
+            -d "{\"findingIds\":[\"$SAFE_ID\"]}")
+          echo "$APPLY_RESP"
+          echo "$APPLY_RESP" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(!d.result||!d.result.appliedIds||d.result.appliedIds.length<1) process.exit(1); if(!d.result.final||!d.result.final.testsPassed) process.exit(1);"
       - name: Cleanup Docker smoke container
         if: always()
         run: |

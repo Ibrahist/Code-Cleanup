@@ -188,17 +188,17 @@ This creates:
 
 ## Install in Your Tool
 
-| Tool               | Folder                 | Install                                                                                     | Docs                                                       |
-| ------------------ | ---------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Tool               | Folder                                          | Install                                                                                     | Docs                                                       |
+| ------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | Claude Code        | `.claude-plugin/` + root `skills/`, `commands/` | `claude --plugin-dir .`                                                                     | [docs/plugins/claude.md](docs/plugins/claude.md)           |
-| OpenAI Codex       | `.codex-plugin/`       | `cp -r .codex-plugin/skills/* ~/.codex/skills/`                                             | [docs/plugins/codex.md](docs/plugins/codex.md)             |
-| Cursor             | `.cursor-plugin/`      | Copy `commands/` & `skills/` to `.cursor/`                                                  | [docs/plugins/cursor.md](docs/plugins/cursor.md)           |
-| Google Antigravity | `.antigravity-plugin/` | `cp -r .antigravity-plugin ~/.gemini/config/plugins/code-cleanup`                           | [docs/plugins/antigravity.md](docs/plugins/antigravity.md) |
-| Devin              | `.devin-plugin/`       | `devin plugins install ./.devin-plugin`                                                     | [docs/plugins/devin.md](docs/plugins/devin.md)             |
-| Hermes Agent       | `.hermes-plugin/`      | `cp -r .hermes-plugin ~/.hermes/plugins/code-cleanup && hermes plugins enable code-cleanup` | [docs/plugins/hermes.md](docs/plugins/hermes.md)           |
-| Kimi Code CLI      | `.kimi-plugin/`        | `kimi plugin install ./.kimi-plugin`                                                        | [docs/plugins/kimi.md](docs/plugins/kimi.md)               |
-| Muse Code          | `.muse-plugin/`        | `MUSE_EXPERIMENTAL_PLUGINS=1 muse plugins install ./.muse-plugin --scope user`              | [docs/plugins/muse.md](docs/plugins/muse.md)               |
-| OpenCode           | `.opencode/`           | `cp -r .opencode ~/.config/opencode`                                                        | [docs/plugins/opencode.md](docs/plugins/opencode.md)       |
+| OpenAI Codex       | `.codex-plugin/`                                | `cp -r .codex-plugin/skills/* ~/.codex/skills/`                                             | [docs/plugins/codex.md](docs/plugins/codex.md)             |
+| Cursor             | `.cursor-plugin/`                               | Copy `commands/` & `skills/` to `.cursor/`                                                  | [docs/plugins/cursor.md](docs/plugins/cursor.md)           |
+| Google Antigravity | `.antigravity-plugin/`                          | `cp -r .antigravity-plugin ~/.gemini/config/plugins/code-cleanup`                           | [docs/plugins/antigravity.md](docs/plugins/antigravity.md) |
+| Devin              | `.devin-plugin/`                                | `devin plugins install ./.devin-plugin`                                                     | [docs/plugins/devin.md](docs/plugins/devin.md)             |
+| Hermes Agent       | `.hermes-plugin/`                               | `cp -r .hermes-plugin ~/.hermes/plugins/code-cleanup && hermes plugins enable code-cleanup` | [docs/plugins/hermes.md](docs/plugins/hermes.md)           |
+| Kimi Code CLI      | `.kimi-plugin/`                                 | `kimi plugin install ./.kimi-plugin`                                                        | [docs/plugins/kimi.md](docs/plugins/kimi.md)               |
+| Muse Code          | `.muse-plugin/`                                 | `MUSE_EXPERIMENTAL_PLUGINS=1 muse plugins install ./.muse-plugin --scope user`              | [docs/plugins/muse.md](docs/plugins/muse.md)               |
+| OpenCode           | `.opencode/`                                    | `cp -r .opencode ~/.config/opencode`                                                        | [docs/plugins/opencode.md](docs/plugins/opencode.md)       |
 
 ## Environment Variables
 

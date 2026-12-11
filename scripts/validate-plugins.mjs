@@ -5,8 +5,19 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 const PLUGIN_PACKS = [
-  { dir: '.antigravity-plugin', pluginRoot: '.antigravity-plugin', manifest: 'plugin.json', type: 'json' },
-  { dir: '.claude-plugin', pluginRoot: '.', manifest: 'plugin.json', type: 'json', manifestsOnlyInDir: true },
+  {
+    dir: '.antigravity-plugin',
+    pluginRoot: '.antigravity-plugin',
+    manifest: 'plugin.json',
+    type: 'json',
+  },
+  {
+    dir: '.claude-plugin',
+    pluginRoot: '.',
+    manifest: 'plugin.json',
+    type: 'json',
+    manifestsOnlyInDir: true,
+  },
   { dir: '.codex-plugin', pluginRoot: '.codex-plugin', manifest: 'plugin.json', type: 'json' },
   { dir: '.cursor-plugin', pluginRoot: '.cursor-plugin', manifest: 'plugin.json', type: 'json' },
   { dir: '.devin-plugin', pluginRoot: '.devin-plugin', manifest: 'plugin.json', type: 'json' },
@@ -191,7 +202,9 @@ function main() {
             }
             const sourceRoot = path.resolve(ROOT, entry.source);
             if (!fs.existsSync(sourceRoot)) {
-              errors.push(`.claude-plugin/marketplace.json source "${entry.source}" does not exist`);
+              errors.push(
+                `.claude-plugin/marketplace.json source "${entry.source}" does not exist`,
+              );
               continue;
             }
             for (const req of ['.claude-plugin/plugin.json', 'skills', 'commands']) {

@@ -93,9 +93,13 @@ describe('execCommand and binary resolution', () => {
       process.env.DATABASE_URL = 'postgres://user:pass@host/db';
       process.env.CUSTOM_SUPER_SECRET = 'should-not-leak';
 
-      const res = execCommand(process.execPath, ['-e', 'console.log(JSON.stringify(process.env))'], {
-        cwd: dir,
-      });
+      const res = execCommand(
+        process.execPath,
+        ['-e', 'console.log(JSON.stringify(process.env))'],
+        {
+          cwd: dir,
+        },
+      );
       expect(res.exitCode).toBe(0);
       const childEnv = JSON.parse(res.stdout) as Record<string, string | undefined>;
       expect(childEnv.ANTHROPIC_API_KEY).toBeUndefined();

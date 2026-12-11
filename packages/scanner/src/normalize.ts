@@ -225,7 +225,9 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
 
     for (const fileItem of entry.files ?? []) {
       const candidate =
-        typeof fileItem === 'string' ? fileItem : (fileItem.filePath ?? fileItem.name ?? entry.file);
+        typeof fileItem === 'string'
+          ? fileItem
+          : (fileItem.filePath ?? fileItem.name ?? entry.file);
       if (candidate && candidate.trim()) {
         addUnusedFile(candidate);
       }
@@ -234,7 +236,14 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
     for (const exp of entry.exports ?? []) {
       const message = `Unused export "${exp.name}"`;
       findings.push({
-        id: makeFindingId('knip', rel, exp.line ?? null, exp.col ?? null, 'knip/unused-export', message),
+        id: makeFindingId(
+          'knip',
+          rel,
+          exp.line ?? null,
+          exp.col ?? null,
+          'knip/unused-export',
+          message,
+        ),
         tool: 'knip',
         category: 'dead-code',
         file: rel,
@@ -251,7 +260,14 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
     for (const typ of entry.types ?? []) {
       const message = `Unused exported type "${typ.name}"`;
       findings.push({
-        id: makeFindingId('knip', rel, typ.line ?? null, typ.col ?? null, 'knip/unused-type', message),
+        id: makeFindingId(
+          'knip',
+          rel,
+          typ.line ?? null,
+          typ.col ?? null,
+          'knip/unused-type',
+          message,
+        ),
         tool: 'knip',
         category: 'dead-code',
         file: rel,
@@ -268,7 +284,14 @@ export function normalizeKnipOutput(projectPath: string, rawJson: string): Findi
     for (const dep of entry.dependencies ?? []) {
       const message = `Unused dependency "${dep.name}"`;
       findings.push({
-        id: makeFindingId('knip', rel, dep.line ?? null, dep.col ?? null, 'knip/unused-dependency', message),
+        id: makeFindingId(
+          'knip',
+          rel,
+          dep.line ?? null,
+          dep.col ?? null,
+          'knip/unused-dependency',
+          message,
+        ),
         tool: 'knip',
         category: 'unused-dependencies',
         file: rel,

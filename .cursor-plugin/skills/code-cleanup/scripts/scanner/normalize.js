@@ -160,7 +160,9 @@ export function normalizeKnipOutput(projectPath, rawJson) {
     for (const entry of parsed.issues ?? []) {
         const rel = toRelativeFile(projectPath, entry.file);
         for (const fileItem of entry.files ?? []) {
-            const candidate = typeof fileItem === 'string' ? fileItem : (fileItem.filePath ?? fileItem.name ?? entry.file);
+            const candidate = typeof fileItem === 'string'
+                ? fileItem
+                : (fileItem.filePath ?? fileItem.name ?? entry.file);
             if (candidate && candidate.trim()) {
                 addUnusedFile(candidate);
             }

@@ -272,7 +272,11 @@ console.log('[]');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner-crashed-tools-'));
     tempDirs.push(dir);
 
-    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'broken-cfg' }), 'utf8');
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'broken-cfg' }),
+      'utf8',
+    );
     // Broken tsconfig.json so real tsc crashes with config parse error (no file(line,col) diagnostics)
     fs.writeFileSync(path.join(dir, 'tsconfig.json'), '{ invalid json', 'utf8');
     fs.writeFileSync(path.join(dir, 'index.ts'), 'export const x = 1;\n', 'utf8');
@@ -327,7 +331,15 @@ process.exit(${exitCode});
       },
     });
 
-    for (const tool of ['tsc', 'knip', 'depcheck', 'madge', 'jscpd', 'ruff', 'golangci-lint'] as const) {
+    for (const tool of [
+      'tsc',
+      'knip',
+      'depcheck',
+      'madge',
+      'jscpd',
+      'ruff',
+      'golangci-lint',
+    ] as const) {
       const summary = result.toolSummaries.find((t) => t.tool === tool);
       expect(summary?.status, `expected ${tool} to be failed`).toBe('failed');
       expect(summary?.message, `expected ${tool} to have an error message`).toBeTruthy();
@@ -335,7 +347,15 @@ process.exit(${exitCode});
 
     expect(result.health.incomplete).toBe(true);
     expect(result.health.failedTools).toEqual(
-      expect.arrayContaining(['tsc', 'knip', 'depcheck', 'madge', 'jscpd', 'ruff', 'golangci-lint']),
+      expect.arrayContaining([
+        'tsc',
+        'knip',
+        'depcheck',
+        'madge',
+        'jscpd',
+        'ruff',
+        'golangci-lint',
+      ]),
     );
     expect(result.reportMarkdown).toMatch(/incomplete/i);
   });

@@ -91,7 +91,8 @@ function hasPythonTestSuite(rootPath) {
                 entry.name === '__pycache__') {
                 continue;
             }
-            if (entry.isFile() && (/^test_.+\.py$/.test(entry.name) || /^.+_test\.py$/.test(entry.name))) {
+            if (entry.isFile() &&
+                (/^test_.+\.py$/.test(entry.name) || /^.+_test\.py$/.test(entry.name))) {
                 return true;
             }
             if (entry.isDirectory() && hasPyTestFile(path.join(dir, entry.name), depth + 1)) {

@@ -126,7 +126,10 @@ function tryParseJson(
     if (expected === 'array' && !Array.isArray(parsed)) {
       return { ok: false, error: 'Expected JSON array output' };
     }
-    if (expected === 'object' && (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))) {
+    if (
+      expected === 'object' &&
+      (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+    ) {
       return { ok: false, error: 'Expected JSON object output' };
     }
     return { ok: true, value: parsed };
@@ -170,11 +173,7 @@ function buildEslintComplexityRuleArgs(config: CleanupConfig): string[] {
   return args;
 }
 
-function extractFailureMessage(
-  stderr: string,
-  stdout: string,
-  fallback: string,
-): string {
+function extractFailureMessage(stderr: string, stdout: string, fallback: string): string {
   const errText = stderr.trim() || stdout.trim();
   return errText ? errText.slice(0, 300) : fallback;
 }
@@ -321,7 +320,8 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
                 for (const entry of dryParsed as EslintFileResult[]) {
                   if (typeof entry.output === 'string' && fs.existsSync(entry.filePath)) {
                     const rel = toRelativeFile(safePath, entry.filePath);
-                    const original = fileContents.get(rel) ?? fs.readFileSync(entry.filePath, 'utf8');
+                    const original =
+                      fileContents.get(rel) ?? fs.readFileSync(entry.filePath, 'utf8');
                     fileContents.set(rel, original);
                     const diff = createUnifiedDiff(rel, original, entry.output);
                     if (diff) diffMap.set(rel, diff);
@@ -452,7 +452,11 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
           status: 'failed',
           durationMs: res.durationMs,
           findingsCount: 0,
-          message: extractFailureMessage(res.stderr, res.stdout, `tsc exited with code ${res.exitCode}`),
+          message: extractFailureMessage(
+            res.stderr,
+            res.stdout,
+            `tsc exited with code ${res.exitCode}`,
+          ),
         });
       } else {
         rawFindings.push(...normalized);
@@ -498,7 +502,9 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
           message: extractFailureMessage(
             res.stderr,
             res.stdout,
-            parsed.ok ? `knip exited with code ${res.exitCode}` : `knip JSON error: ${parsed.error}`,
+            parsed.ok
+              ? `knip exited with code ${res.exitCode}`
+              : `knip JSON error: ${parsed.error}`,
           ),
         });
       } else {
@@ -599,7 +605,9 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
           message: extractFailureMessage(
             res.stderr,
             res.stdout,
-            parsed.ok ? `madge exited with code ${res.exitCode}` : `madge JSON error: ${parsed.error}`,
+            parsed.ok
+              ? `madge exited with code ${res.exitCode}`
+              : `madge JSON error: ${parsed.error}`,
           ),
         });
       } else {
@@ -715,7 +723,9 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
             message: extractFailureMessage(
               res.stderr,
               res.stdout,
-              parsed.ok ? `ruff exited with code ${res.exitCode}` : `ruff JSON error: ${parsed.error}`,
+              parsed.ok
+                ? `ruff exited with code ${res.exitCode}`
+                : `ruff JSON error: ${parsed.error}`,
             ),
           });
         } else {
@@ -747,7 +757,11 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
           status: 'failed',
           durationMs: res.durationMs,
           findingsCount: 0,
-          message: extractFailureMessage(res.stderr, res.stdout, `gofmt exited with code ${res.exitCode}`),
+          message: extractFailureMessage(
+            res.stderr,
+            res.stdout,
+            `gofmt exited with code ${res.exitCode}`,
+          ),
         });
       } else {
         const normalized = normalizeGofmtOutput(safePath, res.stdout);
@@ -813,7 +827,13 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
     const cargoBin = resolveToolBinary(safePath, 'cargo', binOpts);
     if (config.tools['cargo-fmt']) {
       if (isToolAvailableInStack(stack, 'cargo-fmt')) {
-        emit(options.onProgress, 'scan', 'Checking Rust formatting with cargo fmt', 88, 'cargo-fmt');
+        emit(
+          options.onProgress,
+          'scan',
+          'Checking Rust formatting with cargo fmt',
+          88,
+          'cargo-fmt',
+        );
         const res = execCommand(cargoBin, ['fmt', '--', '--check', '-l'], { cwd: safePath });
         if (res.missingBinary) {
           recordSkipped('cargo-fmt', 'skipped-missing', 'cargo binary not found');
@@ -846,7 +866,13 @@ export async function runScan(options: ScanOptions): Promise<ScanResult> {
 
     if (config.tools['cargo-clippy']) {
       if (isToolAvailableInStack(stack, 'cargo-clippy')) {
-        emit(options.onProgress, 'scan', 'Running Rust lints with cargo clippy', 89, 'cargo-clippy');
+        emit(
+          options.onProgress,
+          'scan',
+          'Running Rust lints with cargo clippy',
+          89,
+          'cargo-clippy',
+        );
         const res = execCommand(cargoBin, ['clippy', '--message-format=json', '--no-deps'], {
           cwd: safePath,
         });

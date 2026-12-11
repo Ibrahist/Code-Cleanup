@@ -53,7 +53,12 @@ function applyNonOverlappingEdits(original: string, edits: TextEdit[]): string {
   let out = '';
   let cursor = 0;
   for (const edit of sorted) {
-    if (edit.start < cursor || edit.start < 0 || edit.end > original.length || edit.start > edit.end) {
+    if (
+      edit.start < cursor ||
+      edit.start < 0 ||
+      edit.end > original.length ||
+      edit.start > edit.end
+    ) {
       continue;
     }
     out += original.slice(cursor, edit.start) + edit.text;
@@ -275,10 +280,20 @@ function applySelectiveRuffFixes(
 
       for (const item of matchedEntries) {
         for (const edit of item.fix?.edits ?? []) {
-          if (!edit.location?.row || !edit.location?.column || !edit.end_location?.row || !edit.end_location?.column) {
+          if (
+            !edit.location?.row ||
+            !edit.location?.column ||
+            !edit.end_location?.row ||
+            !edit.end_location?.column
+          ) {
             continue;
           }
-          const start = rowColToOffset(original, lineStarts, edit.location.row, edit.location.column);
+          const start = rowColToOffset(
+            original,
+            lineStarts,
+            edit.location.row,
+            edit.location.column,
+          );
           const end = rowColToOffset(
             original,
             lineStarts,
@@ -301,7 +316,12 @@ function applySelectiveRuffFixes(
       );
       const fixRes = execCommand(
         ruffBin,
-        ['check', '--fix', ...(fileRules.length > 0 ? ['--select', fileRules.join(',')] : []), file],
+        [
+          'check',
+          '--fix',
+          ...(fileRules.length > 0 ? ['--select', fileRules.join(',')] : []),
+          file,
+        ],
         { cwd: projectPath },
       );
       if (fixRes.exitCode !== 0 && fixRes.exitCode !== 1) {
@@ -586,8 +606,8 @@ export function applySafeFixes(options: ApplyFixesOptions): ApplyResult {
   const stack = detectStack(safePath);
   const hasRecordedBaseline = Boolean(
     options.baseline &&
-      !options.baseline.skipped &&
-      (options.baseline.ranTests || options.baseline.ranBuild),
+    !options.baseline.skipped &&
+    (options.baseline.ranTests || options.baseline.ranBuild),
   );
   const baseline = hasRecordedBaseline ? options.baseline! : runBaselineChecks(safePath, stack);
   if (!hasRecordedBaseline) {

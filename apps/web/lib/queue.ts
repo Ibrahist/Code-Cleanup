@@ -15,11 +15,7 @@ interface QueuedJob {
   skipBaseline: boolean;
 }
 
-function appendFailureToRun(
-  runId: string,
-  errorMessage: string,
-  emitter?: EventEmitter,
-): boolean {
+function appendFailureToRun(runId: string, errorMessage: string, emitter?: EventEmitter): boolean {
   try {
     const db = getDb();
     const existing = db.select().from(runs).where(eq(runs.id, runId)).get();

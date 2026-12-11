@@ -91,10 +91,7 @@ export function validateRequestSecurity(
   if (options.requireJsonBody && STATE_CHANGING_METHODS.has(method)) {
     const contentType = (req.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase();
     if (contentType !== 'application/json') {
-      return NextResponse.json(
-        { error: 'Content-Type must be application/json' },
-        { status: 415 },
-      );
+      return NextResponse.json({ error: 'Content-Type must be application/json' }, { status: 415 });
     }
   }
 

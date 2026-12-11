@@ -5,11 +5,7 @@ import path from 'node:path';
  * Safely read a +/-12-line code excerpt for a finding file within projectPath.
  * Resolves symlinks via realpathSync and verifies strict path containment.
  */
-export function readCodeExcerpt(
-  projectPath: string,
-  relFile: string,
-  line: number | null,
-): string {
+export function readCodeExcerpt(projectPath: string, relFile: string, line: number | null): string {
   if (!projectPath || !relFile) return '';
   try {
     const realProject = fs.realpathSync(path.resolve(projectPath));

@@ -7,5 +7,12 @@
     "rootDir": ".",
     "noEmit": false
   },
-  "include": ["worker/scan-worker.ts", "lib/db.ts", "lib/schema.ts", "lib/env.ts", "lib/logger.ts"]
+  "include": [
+    "worker/scan-worker.ts",
+    "worker/apply-worker.ts",
+    "lib/db.ts",
+    "lib/schema.ts",
+    "lib/env.ts",
+    "lib/logger.ts"
+  ]
 }

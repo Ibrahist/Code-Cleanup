@@ -396,8 +396,18 @@ describe('API route handlers', () => {
 
     const db = getDb();
     const runId = 'run-sse-dedup';
-    const ev1 = { stage: 'init', message: 'Scan queued', progress: 0, timestamp: '2026-01-01T00:00:00Z' };
-    const ev2 = { stage: 'scan', message: 'Running ESLint', progress: 35, timestamp: '2026-01-01T00:00:01Z' };
+    const ev1 = {
+      stage: 'init',
+      message: 'Scan queued',
+      progress: 0,
+      timestamp: '2026-01-01T00:00:00Z',
+    };
+    const ev2 = {
+      stage: 'scan',
+      message: 'Running ESLint',
+      progress: 35,
+      timestamp: '2026-01-01T00:00:01Z',
+    };
 
     db.insert(runsTable)
       .values({
@@ -421,7 +431,11 @@ describe('API route handlers', () => {
     // Simulate worker appending ev2 to DB AND emitting it on the live queue emitter
     setTimeout(() => {
       db.update(runsTable)
-        .set({ logsJson: JSON.stringify([ev1, ev2]), status: 'completed', finishedAt: new Date().toISOString() })
+        .set({
+          logsJson: JSON.stringify([ev1, ev2]),
+          status: 'completed',
+          finishedAt: new Date().toISOString(),
+        })
         .where(eq(runsTable.id, runId))
         .run();
       // Emit via internal emitter just like scan-worker stdout does

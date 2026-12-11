@@ -74,7 +74,8 @@ function tryParseJson(raw, expected) {
         if (expected === 'array' && !Array.isArray(parsed)) {
             return { ok: false, error: 'Expected JSON array output' };
         }
-        if (expected === 'object' && (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))) {
+        if (expected === 'object' &&
+            (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))) {
             return { ok: false, error: 'Expected JSON object output' };
         }
         return { ok: true, value: parsed };
@@ -416,7 +417,9 @@ export async function runScan(options) {
                     status: 'failed',
                     durationMs: res.durationMs,
                     findingsCount: 0,
-                    message: extractFailureMessage(res.stderr, res.stdout, parsed.ok ? `knip exited with code ${res.exitCode}` : `knip JSON error: ${parsed.error}`),
+                    message: extractFailureMessage(res.stderr, res.stdout, parsed.ok
+                        ? `knip exited with code ${res.exitCode}`
+                        : `knip JSON error: ${parsed.error}`),
                 });
             }
             else {
@@ -514,7 +517,9 @@ export async function runScan(options) {
                     status: 'failed',
                     durationMs: res.durationMs,
                     findingsCount: 0,
-                    message: extractFailureMessage(res.stderr, res.stdout, parsed.ok ? `madge exited with code ${res.exitCode}` : `madge JSON error: ${parsed.error}`),
+                    message: extractFailureMessage(res.stderr, res.stdout, parsed.ok
+                        ? `madge exited with code ${res.exitCode}`
+                        : `madge JSON error: ${parsed.error}`),
                 });
             }
             else {
@@ -625,7 +630,9 @@ export async function runScan(options) {
                         status: 'failed',
                         durationMs: res.durationMs,
                         findingsCount: 0,
-                        message: extractFailureMessage(res.stderr, res.stdout, parsed.ok ? `ruff exited with code ${res.exitCode}` : `ruff JSON error: ${parsed.error}`),
+                        message: extractFailureMessage(res.stderr, res.stdout, parsed.ok
+                            ? `ruff exited with code ${res.exitCode}`
+                            : `ruff JSON error: ${parsed.error}`),
                     });
                 }
                 else {

@@ -17,11 +17,18 @@ const tempDirs: string[] = [];
 function ensureWorkerBuiltAndStaged(): void {
   const tscBin = path.join(REPO_ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
   const stageScript = path.join(REPO_ROOT, 'scripts', 'stage-worker-deps.mjs');
-  if (!fs.existsSync(path.join(WORKER_DIST, 'worker', 'scan-worker.js'))) {
-    const buildRes = spawnSync(process.execPath, [tscBin, '-p', path.join(WEB_DIR, 'tsconfig.worker.json')], {
-      cwd: WEB_DIR,
-      encoding: 'utf8',
-    });
+  if (
+    !fs.existsSync(path.join(WORKER_DIST, 'worker', 'scan-worker.js')) ||
+    !fs.existsSync(path.join(WORKER_DIST, 'worker', 'apply-worker.js'))
+  ) {
+    const buildRes = spawnSync(
+      process.execPath,
+      [tscBin, '-p', path.join(WEB_DIR, 'tsconfig.worker.json')],
+      {
+        cwd: WEB_DIR,
+        encoding: 'utf8',
+      },
+    );
     if (buildRes.status !== 0) {
       throw new Error(`Failed to build worker: ${buildRes.stderr || buildRes.stdout}`);
     }
@@ -47,11 +54,10 @@ afterEach(() => {
 });
 
 describe('standalone scan worker (Docker runner simulation)', () => {
-  it(
-    'completes a real scan when dist/ is copied outside the monorepo without parent node_modules',
-    () => {
+  it('completes a real scan when dist/ is copied outside the monorepo without parent node_modules', () => {
     ensureWorkerBuiltAndStaged();
     expect(fs.existsSync(path.join(WORKER_DIST, 'worker', 'scan-worker.js'))).toBe(true);
+    expect(fs.existsSync(path.join(WORKER_DIST, 'worker', 'apply-worker.js'))).toBe(true);
 
     const isolatedRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-standalone-'));
     tempDirs.push(isolatedRoot);
@@ -126,9 +132,7 @@ describe('standalone scan worker (Docker runner simulation)', () => {
     expect(runRow?.reportMarkdown).toContain('# Code Cleanup Report');
     const runFindings = dbAfter.select().from(findings).where(eq(findings.runId, runId)).all();
     expect(Array.isArray(runFindings)).toBe(true);
-  },
-    30_000,
-  );
+  }, 30_000);
 
   it('forwards saved settings as --config-json in Docker sandbox mode and applies them in run-scan.mjs', async () => {
     const sandboxMod = await import('../lib/docker-sandbox');
@@ -164,7 +168,11 @@ describe('standalone scan worker (Docker runner simulation)', () => {
     // Run real skill/code-cleanup/scripts/run-scan.mjs with --config-json and verify configOverrides took effect
     const tmpProject = fs.mkdtempSync(path.join(os.tmpdir(), 'sandbox-cfg-'));
     tempDirs.push(tmpProject);
-    fs.writeFileSync(path.join(tmpProject, 'package.json'), JSON.stringify({ name: 'cfg-test' }), 'utf8');
+    fs.writeFileSync(
+      path.join(tmpProject, 'package.json'),
+      JSON.stringify({ name: 'cfg-test' }),
+      'utf8',
+    );
     fs.writeFileSync(path.join(tmpProject, 'index.js'), 'const a = 1;\n', 'utf8');
 
     const runScanScript = path.join(REPO_ROOT, 'skill', 'code-cleanup', 'scripts', 'run-scan.mjs');
