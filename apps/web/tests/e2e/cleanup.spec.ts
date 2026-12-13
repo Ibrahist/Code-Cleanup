@@ -71,15 +71,33 @@ test('renders mobile menu and avoids horizontal overflow on 375px mobile viewpor
   const menuBtn = page.getByRole('button', { name: 'Open navigation menu' });
   await expect(menuBtn).toBeVisible();
   await menuBtn.click();
-  await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toBeVisible();
+  const mobileNav = page.getByRole('navigation', { name: 'Mobile navigation' });
+  await expect(mobileNav).toBeVisible();
+  await expect(mobileNav.getByText('Dashboard')).toHaveCount(0);
 
   const homeOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
   );
   expect(homeOverflow).toBe(false);
 
-  await page.getByRole('navigation', { name: 'Mobile navigation' }).getByText('Dashboard').click();
-  await page.waitForURL('/dashboard');
+  await mobileNav.getByText('Plugins').click();
+  await page.waitForURL('/guides/plugins');
+  await expect(page.getByText('Install in Your AI Coding Tool')).toBeVisible();
+  const pluginsOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(pluginsOverflow).toBe(false);
+
+  await page.goto('/guides/quickstart');
+  await expect(page.getByText('Get Started in 3 Minutes')).toBeVisible();
+  await page.goto('/guides/cli');
+  await expect(page.getByText('CLI & Bundled Skill Scripts')).toBeVisible();
+  await page.goto('/guides/safety');
+  await expect(page.getByText('Safety Guardrails, Triage Buckets & Tool Matrix')).toBeVisible();
+  await page.goto('/guides/configuration');
+  await expect(page.getByText('Configuration, Security & CI/CD')).toBeVisible();
+
+  await page.goto('/dashboard');
   const dashOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
   );

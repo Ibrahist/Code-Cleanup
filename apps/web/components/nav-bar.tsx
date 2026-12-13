@@ -6,14 +6,14 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   FiBookOpen,
-  FiFolderPlus,
-  FiLayout,
-  FiLogIn,
-  FiLogOut,
+  FiCpu,
   FiMenu,
   FiMoon,
-  FiSettings,
+  FiPlayCircle,
+  FiShield,
+  FiSliders,
   FiSun,
+  FiTerminal,
   FiX,
 } from 'react-icons/fi';
 import { useTheme } from '@/components/providers';
@@ -21,48 +21,29 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
-  { href: '/', label: 'Guide', icon: FiBookOpen },
-  { href: '/dashboard', label: 'Dashboard', icon: FiLayout },
-  { href: '/projects/new', label: 'New Project', icon: FiFolderPlus },
-  { href: '/settings', label: 'Settings', icon: FiSettings },
+  { href: '/', label: 'Overview', icon: FiBookOpen },
+  { href: '/guides/quickstart', label: 'Quickstart', icon: FiPlayCircle },
+  { href: '/guides/cli', label: 'CLI', icon: FiTerminal },
+  { href: '/guides/plugins', label: 'Plugins', icon: FiCpu },
+  { href: '/guides/safety', label: 'Safety', icon: FiShield },
+  { href: '/guides/configuration', label: 'Config', icon: FiSliders },
 ];
 
 export function NavBar() {
   const pathname = usePathname();
   const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = React.useState(false);
-  const [authState, setAuthState] = React.useState<{
-    mode: 'local' | 'hosted';
-    authenticated: boolean;
-    authorized: boolean;
-    user: { name?: string | null; email?: string | null; login?: string | null } | null;
-  } | null>(null);
 
   React.useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
-
-  React.useEffect(() => {
-    let active = true;
-    fetch('/api/auth/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (active && data) setAuthState(data);
-      })
-      .catch(() => {
-        // ignore network errors on status check
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   return (
     <header className="sticky top-3 z-30 mx-auto w-full max-w-5xl px-3 sm:px-6">
       <div className="flex h-14 items-center justify-between gap-3 rounded-2xl border border-black/10 bg-white/70 px-3 shadow-lg shadow-black/5 ring-1 ring-inset ring-white/50 backdrop-blur-xl backdrop-saturate-150 dark:border-white/15 dark:bg-zinc-900/65 dark:shadow-black/30 dark:ring-white/10 sm:px-4">
         <Link
           href="/"
-          aria-label="Code Cleanup Home"
+          aria-label="Code Cleanup Guides Home"
           className="flex shrink-0 items-center gap-2 rounded-md py-1"
         >
           <Image
@@ -89,7 +70,7 @@ export function NavBar() {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-all',
+                  'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-all',
                   active
                     ? 'bg-white/90 text-foreground shadow-sm dark:bg-white/15 dark:text-white'
                     : 'text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10',
@@ -103,25 +84,6 @@ export function NavBar() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-1">
-          {authState?.mode === 'hosted' && !authState.authenticated && (
-            <a
-              href="/api/auth/signin"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background transition-opacity hover:opacity-90"
-            >
-              <FiLogIn className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sign in</span>
-            </a>
-          )}
-          {authState?.mode === 'hosted' && authState.authenticated && (
-            <a
-              href="/api/auth/signout"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground dark:border-white/15"
-              title={authState.user?.login ?? authState.user?.email ?? 'Signed in'}
-            >
-              <FiLogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Sign out</span>
-            </a>
-          )}
           <Button
             type="button"
             variant="ghost"

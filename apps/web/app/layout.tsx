@@ -4,9 +4,9 @@ import { NavBar } from '@/components/nav-bar';
 import { Providers } from '@/components/providers';
 
 export const metadata: Metadata = {
-  title: 'Code Cleanup — Safe Static Audit & Cleanup Dashboard',
+  title: 'Code Cleanup — Usage Guides & Documentation',
   description:
-    'Audit and safely clean up messy code with deterministic linters, dead-code detectors, diff approval, and test verification.',
+    'Complete usage guides for Code Cleanup: quickstart, CLI scripts, nine multi-agent plugin packs, safety rules, triage buckets, and configuration.',
   icons: {
     icon: '/code-cleanup-logo-a-icon.svg',
   },
