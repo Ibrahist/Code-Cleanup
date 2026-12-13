@@ -23,6 +23,7 @@
     "sync:plugins:check": "node scripts/sync-plugins.mjs --check",
     "validate:plugins": "node scripts/validate-plugins.mjs",
     "package:skill": "node scripts/package-skill.mjs",
+    "package:netlify": "node scripts/package-netlify.mjs",
     "changeset": "changeset",
     "version-packages": "changeset version && pnpm --filter @code-cleanup/scanner build && node scripts/sync-plugins.mjs"
   },
