@@ -44,7 +44,7 @@ export default function PluginsGuidePage() {
                     <div className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
                       Install
                     </div>
-                    <pre className="mt-1 overflow-x-auto rounded-md border bg-zinc-950 p-2.5 font-mono text-xs text-zinc-200">
+                    <pre className="mt-1 overflow-x-auto rounded-md border border-zinc-200 bg-zinc-50 p-2.5 font-mono text-xs text-zinc-900">
                       {pack.install}
                     </pre>
                   </div>
@@ -74,7 +74,7 @@ export default function PluginsGuidePage() {
               <code>commands/</code> directories sit at the repository root, so you load the plugin
               from the repo root:
             </p>
-            <pre className="overflow-x-auto rounded-md border bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200">
+            <pre className="overflow-x-auto rounded-md border border-zinc-200 bg-zinc-50 p-4 font-mono text-xs leading-relaxed text-zinc-900">
               {[
                 '# Test locally with Claude Code',
                 'claude --plugin-dir .',
@@ -100,7 +100,7 @@ export default function PluginsGuidePage() {
               <code>skill/code-cleanup/</code>, <code>packages/scanner/</code>, or{' '}
               <code>plugin.config.json</code>, then rebuild and regenerate all packs:
             </p>
-            <pre className="overflow-x-auto rounded-md border bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200">
+            <pre className="overflow-x-auto rounded-md border border-zinc-200 bg-zinc-50 p-4 font-mono text-xs leading-relaxed text-zinc-900">
               {[
                 '# 1. Rebuild the zero-dependency scanner',
                 'pnpm --filter @code-cleanup/scanner build',

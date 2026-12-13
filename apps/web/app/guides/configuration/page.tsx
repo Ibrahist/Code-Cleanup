@@ -42,7 +42,7 @@ export default function ConfigurationGuidePage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <pre className="overflow-x-auto rounded-md border bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200">
+              <pre className="overflow-x-auto rounded-md border border-zinc-200 bg-zinc-50 p-4 font-mono text-xs leading-relaxed text-zinc-900">
                 {CLEANUP_CONFIG_EXAMPLE}
               </pre>
             </CardContent>
@@ -124,7 +124,7 @@ export default function ConfigurationGuidePage() {
                 For untrusted or remote Git repositories, build and use{' '}
                 <code>docker/Dockerfile.sandbox</code> with <code>SCAN_SANDBOX_MODE=docker</code>:
               </p>
-              <pre className="overflow-x-auto rounded-md border bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-200">
+              <pre className="overflow-x-auto rounded-md border border-zinc-200 bg-zinc-50 p-3 font-mono text-xs leading-relaxed text-zinc-900">
                 {[
                   'docker build -f docker/Dockerfile.sandbox -t code-cleanup-sandbox:latest .',
                 ].join('\n')}

@@ -19,8 +19,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className="min-h-screen overflow-x-hidden bg-background font-sans text-foreground">
+    <html lang="en" className="bg-white">
+      <body className="min-h-screen overflow-x-hidden bg-white font-sans text-foreground">
         <Providers>
           <NavBar />
           <main className="mx-auto w-full max-w-7xl px-3 py-4 sm:px-6 sm:py-6">{children}</main>

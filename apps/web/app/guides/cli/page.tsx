@@ -42,7 +42,7 @@ export default function CliGuidePage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <pre className="overflow-x-auto rounded-md border bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200">
+              <pre className="overflow-x-auto rounded-md border border-zinc-200 bg-zinc-50 p-4 font-mono text-xs leading-relaxed text-zinc-900">
                 {[
                   'node scripts/detect-stack.mjs --project /path/to/repo',
                   'node scripts/detect-stack.mjs --help',
@@ -64,7 +64,7 @@ export default function CliGuidePage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <pre className="overflow-x-auto rounded-md border bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200">
+              <pre className="overflow-x-auto rounded-md border border-zinc-200 bg-zinc-50 p-4 font-mono text-xs leading-relaxed text-zinc-900">
                 {[
                   '# Check whether the working tree is clean',
                   'node scripts/check-clean-tree.mjs --project /path/to/repo',
@@ -89,7 +89,7 @@ export default function CliGuidePage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <pre className="overflow-x-auto rounded-md border bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200">
+              <pre className="overflow-x-auto rounded-md border border-zinc-200 bg-zinc-50 p-4 font-mono text-xs leading-relaxed text-zinc-900">
                 {[
                   '# Read-only audit + Markdown report',
                   'node scripts/run-scan.mjs --project /path/to/repo --dry-run --report CLEANUP_REPORT.md',

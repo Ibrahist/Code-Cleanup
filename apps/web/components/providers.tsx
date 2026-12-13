@@ -16,5 +16,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
       }),
   );
 
+  React.useEffect(() => {
+    document.documentElement.classList.remove('dark');
+    try {
+      window.localStorage.removeItem('cc-theme');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }

@@ -69,7 +69,7 @@ export default function QuickstartGuidePage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <pre className="overflow-x-auto rounded-md border bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200">
+              <pre className="overflow-x-auto rounded-md border border-zinc-200 bg-zinc-50 p-4 font-mono text-xs leading-relaxed text-zinc-900">
                 {[
                   '# Global install (e.g., Claude Code)',
                   'cp -r skill/code-cleanup ~/.claude/skills/code-cleanup',
@@ -96,7 +96,7 @@ export default function QuickstartGuidePage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <pre className="overflow-x-auto rounded-md border bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200">
+              <pre className="overflow-x-auto rounded-md border border-zinc-200 bg-zinc-50 p-4 font-mono text-xs leading-relaxed text-zinc-900">
                 {[
                   '# Generate samples/plain-js, samples/ts-react, samples/express-api',
                   'node scripts/create-samples.mjs',
