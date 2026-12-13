@@ -4,7 +4,9 @@
 
 # Code Cleanup
 
-Audit and safely clean up messy code across any repository using one shared deterministic scanning engine (`packages/scanner`), a reusable skill (`skill/code-cleanup`), nine synced multi-agent plugin packs, and a Next.js review dashboard (`apps/web`).
+**Live Website & Usage Guides:** [https://code-cleanup.netlify.app](https://code-cleanup.netlify.app)
+
+Audit and safely clean up messy code across any repository using one shared deterministic scanning engine (`packages/scanner`), a reusable skill (`skill/code-cleanup`), nine synced multi-agent plugin packs, and a Next.js guides & review web app (`apps/web`).
 
 ## Table of Contents
 
