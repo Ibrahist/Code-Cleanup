@@ -1,6 +1,3 @@
-<p align="center">
-  <img src="docs/assets/code-cleanup-logo-a-lockup.svg" alt="Code Cleanup" width="420" />
-</p>
 
 # Code Cleanup
 
