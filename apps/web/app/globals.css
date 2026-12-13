@@ -4,46 +4,26 @@
 
 @layer base {
   :root {
-    --background: 60 5% 96%;
+    color-scheme: light;
+    --background: 0 0% 100%;
     --foreground: 0 0% 8%;
     --card: 0 0% 100%;
     --card-foreground: 0 0% 8%;
     --primary: 15 62% 44%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 60 6% 93%;
+    --secondary: 0 0% 96%;
     --secondary-foreground: 0 0% 12%;
-    --muted: 60 6% 93%;
-    --muted-foreground: 0 0% 30%;
-    --accent: 60 6% 93%;
+    --muted: 0 0% 96%;
+    --muted-foreground: 0 0% 35%;
+    --accent: 0 0% 96%;
     --accent-foreground: 0 0% 8%;
     --destructive: 0 72% 48%;
     --destructive-foreground: 0 0% 100%;
-    --border: 60 5% 84%;
-    --input: 60 5% 84%;
+    --border: 0 0% 88%;
+    --input: 0 0% 88%;
     --ring: 15 62% 44%;
     --radius: 0.5rem;
-    --dot-color: rgba(0, 0, 0, 0.055);
-  }
-
-  .dark {
-    --background: 0 0% 4%;
-    --foreground: 0 0% 93%;
-    --card: 0 0% 7%;
-    --card-foreground: 0 0% 93%;
-    --primary: 15 62% 47%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 10%;
-    --secondary-foreground: 0 0% 93%;
-    --muted: 0 0% 10%;
-    --muted-foreground: 0 0% 66%;
-    --accent: 0 0% 12%;
-    --accent-foreground: 0 0% 93%;
-    --destructive: 0 65% 48%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 0 0% 15%;
-    --input: 0 0% 18%;
-    --ring: 15 62% 47%;
-    --dot-color: rgba(255, 255, 255, 0.045);
+    --dot-color: rgba(0, 0, 0, 0.045);
   }
 }
 
@@ -68,8 +48,4 @@
     position: relative;
     z-index: 1;
   }
-}
-
-.dark .d2h-wrapper {
-  filter: invert(0.92) hue-rotate(180deg);
 }

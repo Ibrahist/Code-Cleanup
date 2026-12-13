@@ -50,11 +50,11 @@ export default function HomeGuidePage() {
         {/* Subtle ambient terracotta spotlight */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-12 left-1/2 -z-10 h-64 w-full max-w-2xl -translate-x-1/2 rounded-full bg-primary/15 blur-3xl dark:bg-primary/20"
+          className="pointer-events-none absolute -top-12 left-1/2 -z-10 h-64 w-full max-w-2xl -translate-x-1/2 rounded-full bg-primary/15 blur-3xl"
         />
 
         <div className="mx-auto max-w-3xl space-y-6 text-center">
-          <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-black/10 bg-card/80 px-3.5 py-1.5 font-mono text-xs text-muted-foreground shadow-sm backdrop-blur dark:border-white/15">
+          <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-black/10 bg-card/80 px-3.5 py-1.5 font-mono text-xs text-muted-foreground shadow-sm backdrop-blur">
             <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
             <span className="font-semibold text-foreground">Code Cleanup v0.1.0</span>
             <span aria-hidden="true">·</span>

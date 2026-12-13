@@ -20,11 +20,7 @@ export function HealthScorePill({
   incomplete?: boolean;
 }) {
   const colorClass =
-    score >= 85
-      ? 'text-emerald-600 dark:text-emerald-400'
-      : score >= 60
-        ? 'text-amber-600 dark:text-amber-400'
-        : 'text-rose-600 dark:text-rose-400';
+    score >= 85 ? 'text-emerald-600' : score >= 60 ? 'text-amber-600' : 'text-rose-600';
 
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -32,7 +28,7 @@ export function HealthScorePill({
         {score}/100
       </span>
       {incomplete && (
-        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
           incomplete
         </span>
       )}

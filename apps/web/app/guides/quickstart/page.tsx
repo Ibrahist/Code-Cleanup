@@ -145,7 +145,7 @@ export default function QuickstartGuidePage() {
           <CardContent className="space-y-3 pt-5 text-sm text-muted-foreground">
             <div className="flex items-start gap-3">
               <FiCheckCircle
-                className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"
                 aria-hidden="true"
               />
               <p>
@@ -157,7 +157,7 @@ export default function QuickstartGuidePage() {
             </div>
             <div className="flex items-start gap-3">
               <FiCheckCircle
-                className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"
                 aria-hidden="true"
               />
               <p>
@@ -168,7 +168,7 @@ export default function QuickstartGuidePage() {
             </div>
             <div className="flex items-start gap-3">
               <FiCheckCircle
-                className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"
                 aria-hidden="true"
               />
               <p>

@@ -45,7 +45,7 @@ function CopyButton({ text, label = 'Copy command' }: { text: string; label?: st
 
 export function QuickCopyCommand({ command }: { command: string }) {
   return (
-    <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-2 rounded-xl border border-black/10 bg-zinc-950 px-3.5 py-2.5 text-left shadow-sm dark:border-white/15">
+    <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-2 rounded-xl border border-black/10 bg-zinc-950 px-3.5 py-2.5 text-left shadow-sm">
       <div className="flex min-w-0 items-center gap-2 overflow-x-auto font-mono text-xs text-zinc-200">
         <span className="select-none text-primary">$</span>
         <code className="whitespace-nowrap">{command}</code>
@@ -63,7 +63,7 @@ export function HomeShowcase() {
   const auditCommand = 'node scripts/run-scan.mjs --project . --dry-run --report CLEANUP_REPORT.md';
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-black/10 bg-zinc-950 text-zinc-100 shadow-2xl shadow-black/15 dark:border-white/15 dark:shadow-black/50">
+    <div className="overflow-hidden rounded-2xl border border-black/10 bg-zinc-950 text-zinc-100 shadow-2xl shadow-black/15">
       {/* Window Chrome + Interactive Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/90 bg-zinc-900/90 px-4 py-3">
         <div className="flex items-center gap-2">
@@ -277,7 +277,12 @@ export function HomeShowcase() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold text-white">{currentPack.tool}</span>
-                  <Badge variant={currentPack.status === 'Verified' ? 'safe' : 'review'}>
+                  <Badge
+                    variant={currentPack.status === 'Verified' ? 'safe' : 'review'}
+                    className={
+                      currentPack.status === 'Verified' ? 'text-emerald-300' : 'text-amber-300'
+                    }
+                  >
                     {currentPack.status}
                   </Badge>
                 </div>
